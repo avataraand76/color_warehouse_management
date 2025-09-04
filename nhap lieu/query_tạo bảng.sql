@@ -1,37 +1,31 @@
 -- MARK: xóa bảng
 -- SET FOREIGN_KEY_CHECKS=0;
--- DROP TABLE tb_chemical_lot_location;
--- DROP TABLE tb_chemical_details_information;
--- DROP TABLE tb_details_information;
--- DROP TABLE tb_chemical;
--- DROP TABLE tb_lot;
--- DROP TABLE tb_location;
--- DROP TABLE tb_warehouse;
 -- DROP TABLE tb_department;
--- DROP TABLE tb_movement_details;
--- DROP TABLE tb_movement_ticket;
--- DROP TABLE tb_leftover_details;
+-- DROP TABLE tb_warehouse;
+-- DROP TABLE tb_location;
+-- DROP TABLE tb_chemical;
+-- DROP TABLE tb_chemical_location;
+-- DROP TABLE tb_exim_ticket;
+-- DROP TABLE tb_exim_details;
 -- DROP TABLE tb_leftover_ticket;
--- DROP TABLE tb_request_details;
+-- DROP TABLE tb_leftover_details;
 -- DROP TABLE tb_request_ticket;
+-- DROP TABLE tb_request_details;
 -- SET FOREIGN_KEY_CHECKS=1;
 
 -- MARK: truncate bảng
 -- SET FOREIGN_KEY_CHECKS=0;
--- TRUNCATE TABLE tb_chemical_lot_location;
--- TRUNCATE TABLE tb_chemical_details_information;
--- TRUNCATE TABLE tb_details_information;
--- TRUNCATE TABLE tb_chemical;
--- TRUNCATE TABLE tb_lot;
--- TRUNCATE TABLE tb_location;
--- TRUNCATE TABLE tb_warehouse;
 -- TRUNCATE TABLE tb_department;
--- TRUNCATE TABLE tb_movement_details;
--- TRUNCATE TABLE tb_movement_ticket;
--- TRUNCATE TABLE tb_leftover_details;
+-- TRUNCATE TABLE tb_warehouse;
+-- TRUNCATE TABLE tb_location;
+-- TRUNCATE TABLE tb_chemical;
+-- TRUNCATE TABLE tb_chemical_location;
+-- TRUNCATE TABLE tb_exim_ticket;
+-- TRUNCATE TABLE tb_exim_details;
 -- TRUNCATE TABLE tb_leftover_ticket;
--- TRUNCATE TABLE tb_request_details;
+-- TRUNCATE TABLE tb_leftover_details;
 -- TRUNCATE TABLE tb_request_ticket;
+-- TRUNCATE TABLE tb_request_details;
 -- SET FOREIGN_KEY_CHECKS=1;
 
 -- MARK: phòng ban
@@ -62,7 +56,8 @@ create table tb_warehouse
     uuid_warehouse varchar(36) not null unique default (UUID()),
     
     -- foreign
-    id_department bigint not null,
+    id_department bigint,
+    uuid_department varchar(36),
     
     -- properties
     name_warehouse text, -- tên kho
@@ -86,9 +81,11 @@ create table tb_location
     uuid_location varchar(36) not null unique default (UUID()),
     
     -- foreign
-    id_warehouse bigint not null,
-    
+    id_warehouse bigint,
+    uuid_warehouse varchar(36),
+
     -- properties
+    barcode_location varchar(16),
     shelf varchar(10),
     tier varchar(10),
     divider varchar(10),
@@ -96,27 +93,6 @@ create table tb_location
     -- key
     primary key (id_location),
     unique (id_warehouse, shelf, tier, divider),
-    
-    -- timestamp
-    created_at timestamp default current_timestamp,
-    created_by bigint default '0',
-    updated_at timestamp default current_timestamp on update current_timestamp,
-    updated_by bigint default '0'
-);
-
--- MARK: lô hàng
-create table tb_lot
-(
-    -- primary
-    id_lot bigint not null auto_increment,
-    uuid_lot varchar(36) not null unique default (UUID()),
-    
-    -- properties
-    name_lot text,
-    barcode_lot varchar(16),
-
-    -- key
-    primary key (id_lot),
     
     -- timestamp
     created_at timestamp default current_timestamp,
@@ -135,25 +111,6 @@ create table tb_chemical
     -- properties
     name_chemical text,
     barcode_chemical varchar(16),
-
-    -- key
-    primary key (id_chemical),
-    
-    -- timestamp
-    created_at timestamp default current_timestamp,
-    created_by bigint default '0',
-    updated_at timestamp default current_timestamp on update current_timestamp,
-    updated_by bigint default '0'
-);
-
--- MARK: thông tin chi tiết hóa chất
-create table tb_details_information
-(
-    -- primary
-    id_details_information bigint not null auto_increment,
-    uuid_details_information varchar(36) not null unique default (UUID()),
-
-    -- properties
     hazard_warning text, -- cảnh báo nguy hại
     caution text, -- chú ý / mối nguy
     properties text, -- tính chất
@@ -167,55 +124,8 @@ create table tb_details_information
     made_in text, -- sản xuất tại
 
     -- key
-    primary key (id_details_information),
+    primary key (id_chemical),
     
-    -- timestamp
-    created_at timestamp default current_timestamp,
-    created_by bigint default '0',
-    updated_at timestamp default current_timestamp on update current_timestamp,
-    updated_by bigint default '0'
-);
-
--- MARK: thông tin chi tiết của hóa chất
-create table tb_chemical_details_information
-(
-    -- foreign
-    id_chemical bigint not null,
-    id_details_information bigint not null,
-
-    -- key
-    unique (id_chemical, id_details_information),
-
-    -- timestamp
-    created_at timestamp default current_timestamp,
-    created_by bigint default '0',
-    updated_at timestamp default current_timestamp on update current_timestamp,
-    updated_by bigint default '0'
-);
-
--- MARK: lô hóa chất tại vị trí lưu trữ
-create table tb_chemical_lot_location
-(
-    -- primary
-    id_chemical_lot_location bigint not null auto_increment,
-    uuid_chemical_lot_location varchar(36) not null unique default (UUID()),
-
-    -- foreign
-    id_chemical bigint not null,
-    id_lot bigint not null,
-    id_location bigint not null,
-
-    -- properties
-    quantity_chemical int,
-    weight_chemical decimal(10,2),
-    unit varchar(10) default 'kg',
-    production_date date,
-    expiration_date date,
-
-    -- key
-    primary key (id_chemical_lot_location),
-    unique (id_chemical, id_lot, id_location),
-
     -- timestamp
     created_at timestamp default current_timestamp,
     created_by bigint default '0',
@@ -224,32 +134,30 @@ create table tb_chemical_lot_location
 );
 
 -- MARK: phiếu xuất nhập vận chuyển giữa các kho
-create table tb_movement_ticket
+create table tb_exim_ticket
 (
     -- primary
-    id_movement_ticket bigint not null auto_increment,
-    uuid_movement_ticket varchar(36) not null unique default (UUID()),
+    id_exim_ticket bigint not null auto_increment,
+    uuid_exim_ticket varchar(36) not null unique default (UUID()),
 
     -- foreign
     from_warehouse_id bigint,
+    from_warehouse_uuid varchar(36),
     to_warehouse_id bigint,
+    to_warehouse_uuid varchar(36),
     
     -- properties
-    type enum('import', 'transfer', 'export') default 'import',
+    type enum('import', 'export'),
     status enum('pending', 'in_transit', 'completed', 'cancelled') default 'pending',
-    barcode_movement text,
+    barcode_exim varchar(16),
     exported_by bigint,
     imported_by bigint,
     export_date date,
     import_date date,
+    note text,
     
     -- key
-    primary key (id_movement_ticket),
-    constraint chk_import_logic check (
-        (type = 'import' and from_warehouse_id is null and to_warehouse_id is not null) or
-        (type = 'transfer' and from_warehouse_id is not null and to_warehouse_id is not null) or
-        (type = 'export' and to_warehouse_id is null and from_warehouse_id is not null)
-    ),
+    primary key (id_exim_ticket),
 
     -- timestamp
     created_at timestamp default current_timestamp,
@@ -259,15 +167,17 @@ create table tb_movement_ticket
 );
 
 -- MARK: chi tiết phiếu xuất nhập vận chuyển giữa các kho
-create table tb_movement_details
+create table tb_exim_details
 (
     -- primary
-    id_movement_details bigint not null auto_increment,
-    uuid_movement_details varchar(36) not null unique default (UUID()),
+    id_exim_details bigint not null auto_increment,
+    uuid_exim_details varchar(36) not null unique default (UUID()),
 
     -- foreign
-    id_movement_ticket bigint not null,
-    id_chemical_lot_location bigint not null,
+    id_exim_ticket bigint,
+    uuid_exim_ticket varchar(36),
+    id_chemical bigint,
+    uuid_chemical varchar(36),
 
     -- properties
     requested_quantity int,
@@ -275,8 +185,8 @@ create table tb_movement_details
     left_quantity int,
 
     -- key
-    primary key (id_movement_details),
-    unique (id_movement_ticket, id_chemical_lot_location),
+    primary key (id_exim_details),
+    unique (id_exim_ticket, id_chemical),
     
     -- timestamp
     created_at timestamp default current_timestamp,
@@ -285,57 +195,30 @@ create table tb_movement_details
     updated_by bigint default '0'
 );
 
--- MARK: phiếu xử lý dư thừa
-create table tb_leftover_ticket
+-- MARK: lô hóa chất tại vị trí lưu trữ
+create table tb_chemical_location
 (
     -- primary
-    id_leftover_ticket bigint not null auto_increment,
-    uuid_leftover_ticket varchar(36) not null unique default (UUID()),
+    id_chemical_location bigint not null auto_increment,
+    uuid_chemical_location varchar(36) not null unique default (UUID()),
 
     -- foreign
-    id_movement_ticket bigint not null,
+    id_location bigint,
+    uuid_location varchar(36),
+    id_exim_details bigint,
+    uuid_exim_details varchar(36),
 
     -- properties
-    barcode_leftover text,
-    status enum('pending', 'in_progress', 'completed', 'cancelled') default 'pending',
-    unprocessed_quantity int,
-    unprocessed_weight decimal(10,2),
-    created_date date,
-    completed_date date,
+    quantity_chemical int,
+    weight_chemical decimal(10,2),
+    unit varchar(10) default 'kg',
+    production_date date,
+    expiration_date date,
 
     -- key
-    primary key (id_leftover_ticket),
-    unique (id_movement_ticket),
-    
-    -- timestamp
-    created_at timestamp default current_timestamp,
-    created_by bigint default '0',
-    updated_at timestamp default current_timestamp on update current_timestamp,
-    updated_by bigint default '0'
-);
+    primary key (id_chemical_location),
+    unique (id_location, id_exim_details),
 
--- MARK: chi tiết phiếu xử lý dư thừa, xử lí khi trả hàng dư
-create table tb_leftover_details
-(
-    -- primary
-    id_leftover_details bigint not null auto_increment,
-    uuid_leftover_details varchar(36) not null unique default (UUID()),
-
-    -- foreign
-    id_leftover_ticket bigint not null,
-    id_chemical_lot bigint not null,
-
-    -- properties
-    leftover_quantity int,
-    leftover_weight decimal(10,2),
-    reason_leftover text,
-    actual_processed_quantity int,
-    actual_processed_weight decimal(10,2),
-
-    -- key
-    primary key (id_leftover_details),
-    unique (id_leftover_ticket, id_chemical_lot),
-    
     -- timestamp
     created_at timestamp default current_timestamp,
     created_by bigint default '0',
@@ -344,20 +227,20 @@ create table tb_leftover_details
 );
 
 -- MARK: phiếu đề xuất mua
-create table tb_request_ticket
+/*create table tb_request_ticket
 (
     -- primary
     id_request_ticket bigint not null auto_increment,
     uuid_request_ticket varchar(36) not null unique default (UUID()),
 
     -- foreign
-    id_fastwork bigint not null,
+    id_fastwork bigint,
 
     -- properties
     request_date date,
     request_status enum('pending', 'in_progress', 'completed', 'cancelled') default 'pending',
     request_type enum('purchase', 'additional') default 'purchase',
-    request_notes text,
+    note text,
 
     -- key
     primary key (id_request_ticket),
@@ -378,8 +261,10 @@ create table tb_request_details
     uuid_request_details varchar(36) not null unique default (UUID()),
 
     -- foreign
-    id_request_ticket bigint not null,
-    id_chemical bigint not null,
+    id_request_ticket bigint,
+    uuid_request_ticket varchar(36),
+    id_chemical bigint,
+    uuid_chemical varchar(36),
 
     -- properties
     requested_quantity int,
@@ -394,31 +279,83 @@ create table tb_request_details
     created_by bigint default '0',
     updated_at timestamp default current_timestamp on update current_timestamp,
     updated_by bigint default '0'
-);
+);*/
 
 insert into tb_department (name_department) values 
 ('KHO CHÍNH'),
 ('PHÒNG MÀU'),
 ('PHÒNG KẾ HOẠCH');
 
-insert into tb_warehouse (name_warehouse, id_department) values 
-('KHO CHÍNH', 1),
-('KHO PHÒNG MÀU', 2);
+insert into tb_chemical (name_chemical, barcode_chemical, hazard_warning, caution, properties, composition, protective_requirements, precaution_first_aid, preserve, manufacturer_name, manufacturer_address, manufacturer_phone, made_in) values 
+('CHẤT 1', '1234567890123456', 'Dễ cháy', 'Tránh nguồn nhiệt', 'Chất lỏng dễ bay hơi', 'Hợp chất hữu cơ', 'Mang găng tay và kính bảo hộ', 'Nếu tiếp xúc da, rửa bằng xà phòng', 'Bảo quản nơi thoáng mát', 'Công ty Hóa chất ABC', '123 Đường A, TP.HCM', '0901234567', 'Việt Nam'),
+('CHẤT 2', '1234567890123457', 'Ăn mòn', 'Tránh tiếp xúc trực tiếp', 'Chất lỏng ăn mòn', 'Hợp chất vô cơ', 'Mang găng cao su', 'Nếu dính mắt, rửa ngay bằng nước', 'Bảo quản trong bình kín', 'Công ty Hóa chất XYZ', '456 Đường B, Hà Nội', '0912345678', 'Trung Quốc'),
+('CHẤT 3', '1234567890123458', 'Độc hại', 'Không hít trực tiếp', 'Chất bột', 'Hợp chất muối kim loại', 'Mang khẩu trang lọc độc', 'Nếu hít phải, đưa ra nơi thoáng khí', 'Bảo quản khô ráo', 'Công ty Hóa chất DEF', '789 Đường C, Đà Nẵng', '0923456789', 'Hàn Quốc'),
+('CHẤT 4', '1234567890123459', 'Dễ cháy', 'Tránh nguồn nhiệt', 'Chất khí nén', 'Khí propane', 'Mang găng tay cách nhiệt', 'Nếu rò rỉ, di tản ngay', 'Bảo quản trong bình áp suất', 'Công ty Gas GHI', '321 Đường D, Hải Phòng', '0934567890', 'Nhật Bản'),
+('CHẤT 5', '1234567890123460', 'Kích ứng da', 'Tránh tiếp xúc lâu', 'Chất lỏng', 'Dung môi hữu cơ', 'Mang quần áo bảo hộ', 'Nếu bị kích ứng, rửa sạch', 'Bảo quản trong chai thủy tinh', 'Công ty Hóa chất JKL', '654 Đường E, Cần Thơ', '0945678901', 'Mỹ'),
+('CHẤT 6', '1234567890123461', 'Độc hại với môi trường', 'Không xả ra cống', 'Chất rắn', 'Muối kim loại nặng', 'Mang khẩu trang và găng tay', 'Nếu nuốt phải, đưa đến bệnh viện', 'Bảo quản trong thùng kín', 'Công ty Hóa chất MNO', '987 Đường F, Bình Dương', '0956789012', 'Đức'),
+('CHẤT 7', '1234567890123462', 'Dễ cháy', 'Không để gần lửa', 'Chất lỏng dễ bay hơi', 'Ethanol', 'Mang găng tay chống hóa chất', 'Nếu dính da, rửa bằng nước', 'Bảo quản nơi mát', 'Công ty Hóa chất PQR', '159 Đường G, Đồng Nai', '0967890123', 'Pháp'),
+('CHẤT 8', '1234567890123463', 'Ăn mòn', 'Tránh tiếp xúc với kim loại', 'Chất lỏng', 'Axit sulfuric', 'Mang găng cao su', 'Nếu dính da, rửa nhiều nước', 'Bảo quản trong can nhựa', 'Công ty Hóa chất STU', '753 Đường H, Long An', '0978901234', 'Singapore'),
+('CHẤT 9', '1234567890123464', 'Độc hại', 'Không hít trực tiếp', 'Bột mịn', 'Bột chì', 'Mang khẩu trang lọc độc', 'Nếu hít phải, đưa ra nơi thoáng', 'Bảo quản nơi khô ráo', 'Công ty Hóa chất VWX', '852 Đường I, Bà Rịa', '0989012345', 'Malaysia'),
+('CHẤT 10', '1234567890123465', 'Dễ cháy', 'Tránh nguồn nhiệt', 'Dung dịch', 'Hợp chất hữu cơ dễ cháy', 'Mang quần áo bảo hộ', 'Nếu dính mắt, rửa ngay', 'Bảo quản tránh ánh sáng', 'Công ty Hóa chất YZA', '951 Đường J, Tây Ninh', '0990123456', 'Thái Lan');
 
-insert into tb_location (shelf, tier, divider, id_warehouse) values 
-('A', '1', '1', 1),
-('B', '1', '1', 1),
-('C', '1', '1', 1);
+-- MARK: phiếu xử lý dư thừa
+/*create table tb_leftover_ticket
+(
+    -- primary
+    id_leftover_ticket bigint not null auto_increment,
+    uuid_leftover_ticket varchar(36) not null unique default (UUID()),
 
-insert into tb_lot (name_lot, barcode_lot) values 
-('LOT 1', '1234567890123456'),
-('LOT 2', '1234567890123457'),
-('LOT 3', '1234567890123458');
+    -- foreign
+    id_exim_ticket bigint,
+    uuid_exim_ticket varchar(36),
 
-insert into tb_chemical (name_chemical, barcode_chemical) values 
-('CHẤT 1', '1234567890123456'),
-('CHẤT 2', '1234567890123457'),
-('CHẤT 3', '1234567890123458');
+    -- properties
+    barcode_leftover varchar(16),
+    status enum('pending', 'in_progress', 'completed', 'cancelled') default 'pending',
+    unprocessed_quantity int,
+    unprocessed_weight decimal(10,2),
+    created_date date,
+    completed_date date,
+    note text,
 
-insert into tb_details_information (hazard_warning, caution, properties, composition, protective_requirements, precaution_first_aid, preserve, manufacturer_name, manufacturer_address, manufacturer_phone, made_in) values 
-('Cảnh báo nguy hại', 'Chú ý / mối nguy', 'Tính chất', 'Thành phần', 'Yêu cầu bảo hộ', 'Phòng ngừa và sơ cấp cứu', 'Bảo quản', 'Nhà cung cấp', 'Địa chỉ nhà cung cấp', 'Số điện thoại nhà cung cấp', 'Sản xuất tại');
+    -- key
+    primary key (id_leftover_ticket),
+    unique (id_exim_ticket),
+    
+    -- timestamp
+    created_at timestamp default current_timestamp,
+    created_by bigint default '0',
+    updated_at timestamp default current_timestamp on update current_timestamp,
+    updated_by bigint default '0'
+);
+
+-- MARK: chi tiết phiếu xử lý dư thừa, xử lí khi trả hàng dư
+create table tb_leftover_details
+(
+    -- primary
+    id_leftover_details bigint not null auto_increment,
+    uuid_leftover_details varchar(36) not null unique default (UUID()),
+
+    -- foreign
+    id_leftover_ticket bigint,
+    uuid_leftover_ticket varchar(36),
+    id_chemical_location bigint,
+    uuid_chemical_location varchar(36),
+
+    -- properties
+    leftover_quantity int,
+    leftover_weight decimal(10,2),
+    reason_leftover text,
+    actual_processed_quantity int,
+    actual_processed_weight decimal(10,2),
+
+    -- key
+    primary key (id_leftover_details),
+    unique (id_leftover_ticket, id_chemical_location),
+    
+    -- timestamp
+    created_at timestamp default current_timestamp,
+    created_by bigint default '0',
+    updated_at timestamp default current_timestamp on update current_timestamp,
+    updated_by bigint default '0'
+);*/

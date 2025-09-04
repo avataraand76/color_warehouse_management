@@ -1,0 +1,12 @@
+I. khi nhập màu vào kho
+1.khi nhập màu về: user tạo phiếu nhập kho -> ABCD
+
+2.phiếu chứa các hóa chất trong chi tiết
+màu đỏ, vàng thuộc lô ABCD
+
+3.đưa vào kệ trong kho: user
+	1.nhập vị trí
+	2.quét cái mã ABCD -> tự động đưa hóa chất trong phiếu vào vị trí
+
+II. nhập màu vào kho phòng màu
+tương tự như nhập màu vào kho

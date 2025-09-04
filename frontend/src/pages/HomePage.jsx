@@ -24,6 +24,7 @@ import {
   Inventory as InventoryIcon,
   ArrowForward as ArrowForwardIcon,
   Star as StarIcon,
+  Warehouse as WarehouseIcon,
 } from "@mui/icons-material";
 import { Link } from "react-router-dom";
 
@@ -37,6 +38,22 @@ const HomePage = () => {
       path: "/dashboard",
       gradient: "linear-gradient(135deg, #667eea 0%, #764ba2 100%)",
       stats: "15+ modules",
+    },
+    {
+      title: "Phòng màu",
+      description: "Quản lý và theo dõi tồn kho màu sắc với giao diện hiện đại",
+      icon: <PaletteIcon />,
+      path: "/color",
+      gradient: "linear-gradient(135deg, #667eea 0%, #764ba2 100%)",
+      stats: "2.5K+ colors",
+    },
+    {
+      title: "Kho chính",
+      description: "Giám sát và quản lý hệ thống kho bãi một cách hiệu quả",
+      icon: <WarehouseIcon />,
+      path: "/warehouse",
+      gradient: "linear-gradient(135deg, #3B82F6 0%, #1E40AF 100%)",
+      stats: "Smart monitoring",
     },
     {
       title: "Yêu cầu màu sắc",

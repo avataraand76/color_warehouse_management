@@ -1,6 +1,6 @@
 // frontend/src/pages/AdminDashboardPage.jsx
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import {
   Box,
   Typography,
@@ -8,8 +8,6 @@ import {
   Alert,
   useTheme,
   useMediaQuery,
-  AppBar,
-  Toolbar,
   IconButton,
   Drawer,
   List,
@@ -31,6 +29,8 @@ import {
   MenuItem,
   CardHeader,
   Paper,
+  Container,
+  Autocomplete,
 } from "@mui/material";
 import {
   Menu as MenuIcon,
@@ -39,9 +39,6 @@ import {
   LocationOn as LocationIcon,
   Inventory as InventoryIcon,
   Science as ScienceIcon,
-  Info as InfoIcon,
-  MoveToInbox as MoveIcon,
-  RequestPage as RequestIcon,
   Dashboard as DashboardIcon,
   ChevronLeft as ChevronLeftIcon,
   Person as PersonIcon,
@@ -53,6 +50,8 @@ import {
   AccessTime as TimeIcon,
   Add as AddIcon,
   Delete as DeleteIcon,
+  Assessment as AssessmentIcon,
+  ImportExport as ImportExportIcon,
 } from "@mui/icons-material";
 import { api } from "../api/api";
 
@@ -64,12 +63,9 @@ const formatDateForDisplay = (dateValue) => {
   try {
     const date = new Date(dateValue);
     if (isNaN(date.getTime())) return "";
-
-    // Get local date components to avoid timezone issues
     const day = String(date.getDate()).padStart(2, "0");
     const month = String(date.getMonth() + 1).padStart(2, "0");
     const year = date.getFullYear();
-
     return `${day}/${month}/${year}`;
   } catch {
     return "";
@@ -81,16 +77,56 @@ const formatDateForInput = (dateValue) => {
   try {
     const date = new Date(dateValue);
     if (isNaN(date.getTime())) return "";
-
-    // Get local date components to avoid timezone issues
     const year = date.getFullYear();
     const month = String(date.getMonth() + 1).padStart(2, "0");
     const day = String(date.getDate()).padStart(2, "0");
-
-    return `${year}-${month}-${day}`; // Returns YYYY-MM-DD format in local time
+    return `${year}-${month}-${day}`;
   } catch {
     return "";
   }
+};
+
+// Helper function to generate random barcode
+const generateRandomBarcode = () => {
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+  return Array.from({ length: 16 }, () =>
+    chars.charAt(Math.floor(Math.random() * chars.length))
+  ).join("");
+};
+
+// Helper function to check if field needs multiline
+const isMultilineField = (field) => {
+  const multilineFields = [
+    "address",
+    "warning",
+    "caution",
+    "properties",
+    "composition",
+    "requirements",
+    "first_aid",
+    "preserve",
+  ];
+  return multilineFields.some((keyword) => field.includes(keyword));
+};
+
+// Helper function to check if field is a foreign key
+const isForeignKeyField = (field) => {
+  const foreignKeyFields = [
+    "uuid_department",
+    "uuid_warehouse",
+    "uuid_chemical",
+    "uuid_location",
+    "from_warehouse_uuid",
+    "to_warehouse_uuid",
+    "uuid_exim_ticket",
+    "uuid_exim_details",
+  ];
+  return foreignKeyFields.includes(field);
+};
+
+// Helper function to check if field is a barcode field
+const isBarcodeField = (field) => {
+  return field === "barcode_location" || field === "barcode_chemical";
 };
 
 // Custom Card Component for better responsive design
@@ -136,9 +172,7 @@ function ResponsiveCards({
   };
 
   const handleSave = async () => {
-    if (onEdit) {
-      await onEdit(editValues);
-    }
+    if (onEdit) await onEdit(editValues);
     setEditingRow(null);
     setEditValues({});
   };
@@ -154,7 +188,6 @@ function ResponsiveCards({
 
   const handleAddNew = () => {
     setIsAdding(true);
-    // Initialize add values with empty strings for editable fields
     const initialValues = {};
     columns
       .filter((col) => col.editable)
@@ -165,9 +198,7 @@ function ResponsiveCards({
   };
 
   const handleAddSave = async () => {
-    if (onAdd) {
-      await onAdd(addValues);
-    }
+    if (onAdd) await onAdd(addValues);
     setIsAdding(false);
     setAddValues({});
   };
@@ -185,98 +216,66 @@ function ResponsiveCards({
   const getSelectOptions = (field) => {
     if (!allData) return [];
 
-    switch (field) {
-      case "id_department":
-        return (allData.departments || []).map((dept) => ({
-          value: dept.id_department,
+    const optionMappers = {
+      uuid_department: () =>
+        (allData.departments || []).map((dept) => ({
+          value: dept.uuid_department,
           label: dept.name_department,
-          id: dept.id_department,
-        }));
-      case "id_warehouse":
-        return (allData.warehouses || []).map((wh) => ({
-          value: wh.id_warehouse,
+          description: `UUID: ${dept.uuid_department}`,
+          id: dept.uuid_department,
+        })),
+      uuid_warehouse: () =>
+        (allData.warehouses || []).map((wh) => ({
+          value: wh.uuid_warehouse,
           label: wh.name_warehouse,
-          id: wh.id_warehouse,
-        }));
-      case "id_chemical":
-        return (allData.chemicals || []).map((chem) => ({
-          value: chem.id_chemical,
+          description: `Phòng ban: ${wh.name_department || "N/A"}`,
+          id: wh.uuid_warehouse,
+        })),
+      uuid_chemical: () =>
+        (allData.chemicals || []).map((chem) => ({
+          value: chem.uuid_chemical,
           label: chem.name_chemical,
-          id: chem.id_chemical,
-        }));
-      case "id_lot":
-        return (allData.lots || []).map((lot) => ({
-          value: lot.id_lot,
-          label: lot.name_lot,
-          id: lot.id_lot,
-        }));
-      case "id_location":
-        return (allData.locations || []).map((loc) => ({
-          value: loc.id_location,
+          description: `Mã vạch: ${chem.barcode_chemical || "Không có"}`,
+          id: chem.uuid_chemical,
+        })),
+      uuid_location: () =>
+        (allData.locations || []).map((loc) => ({
+          value: loc.uuid_location,
           label: `${loc.shelf} - ${loc.divider} - ${loc.tier}`,
-          id: loc.id_location,
-        }));
-      case "from_warehouse_id":
-      case "to_warehouse_id":
-        return (allData.warehouses || []).map((wh) => ({
-          value: wh.id_warehouse,
+          description: `Kho: ${loc.name_warehouse || "N/A"}`,
+          id: loc.uuid_location,
+        })),
+      from_warehouse_uuid: () =>
+        (allData.warehouses || []).map((wh) => ({
+          value: wh.uuid_warehouse,
           label: wh.name_warehouse,
-          id: wh.id_warehouse,
-        }));
-      case "id_movement_ticket":
-        return (allData.movementTickets || []).map((ticket) => ({
-          value: ticket.id_movement_ticket,
-          label: `${ticket.uuid_movement_ticket} - ${ticket.type}`,
-          id: ticket.id_movement_ticket,
-        }));
-      case "id_chemical_lot_location":
-        return (allData.chemicalLotLocations || []).map((cll) => ({
-          value: cll.id_chemical_lot_location,
-          label: `${cll.name_chemical} - ${cll.name_lot}`,
-          id: cll.id_chemical_lot_location,
-        }));
-      case "id_request_ticket":
-        return (allData.requestTickets || []).map((ticket) => ({
-          value: ticket.id_request_ticket,
-          label: `${ticket.uuid_request_ticket} - ${ticket.request_type}`,
-          id: ticket.id_request_ticket,
-        }));
-      case "id_leftover_ticket":
-        return (allData.leftoverTickets || []).map((ticket) => ({
-          value: ticket.id_leftover_ticket,
-          label: `${ticket.uuid_leftover_ticket} - ${ticket.status}`,
-          id: ticket.id_leftover_ticket,
-        }));
-      case "id_details_information":
-        return (allData.detailsInformation || []).map((info) => ({
-          value: info.id_details_information,
-          label: `${info.manufacturer_name || "N/A"} - ${
-            info.made_in || "N/A"
-          }`,
-          id: info.id_details_information,
-        }));
-      default:
-        return [];
-    }
-  };
+          description: `Phòng ban: ${wh.name_department || "N/A"}`,
+          id: wh.uuid_warehouse,
+        })),
+      to_warehouse_uuid: () =>
+        (allData.warehouses || []).map((wh) => ({
+          value: wh.uuid_warehouse,
+          label: wh.name_warehouse,
+          description: `Phòng ban: ${wh.name_department || "N/A"}`,
+          id: wh.uuid_warehouse,
+        })),
+      uuid_exim_ticket: () =>
+        (allData.eximTickets || []).map((ticket) => ({
+          value: ticket.uuid_exim_ticket,
+          label: `${ticket.barcode_exim || ticket.uuid_exim_ticket}`,
+          description: `Loại: ${ticket.type} - Trạng thái: ${ticket.status}`,
+          id: ticket.uuid_exim_ticket,
+        })),
+      uuid_exim_details: () =>
+        (allData.eximDetails || []).map((detail) => ({
+          value: detail.uuid_exim_details,
+          label: `${detail.name_chemical} - ${detail.barcode_exim}`,
+          description: `SL yêu cầu: ${detail.requested_quantity} - SL thực tế: ${detail.actually_quantity}`,
+          id: detail.uuid_exim_details,
+        })),
+    };
 
-  // Helper function to check if field is a foreign key
-  const isForeignKeyField = (field) => {
-    return [
-      "id_department",
-      "id_warehouse",
-      "id_chemical",
-      "id_lot",
-      "id_location",
-      "from_warehouse_id",
-      "to_warehouse_id",
-      "id_movement_ticket",
-      "id_chemical_lot_location",
-      "id_request_ticket",
-      "id_leftover_ticket",
-      "id_details_information",
-      "id_chemical_lot",
-    ].includes(field);
+    return optionMappers[field] ? optionMappers[field]() : [];
   };
 
   const handleDelete = (row) => {
@@ -284,9 +283,7 @@ function ResponsiveCards({
   };
 
   const handleDeleteConfirm = async () => {
-    if (onDelete && deletingRow) {
-      await onDelete(deletingRow);
-    }
+    if (onDelete && deletingRow) await onDelete(deletingRow);
     setDeletingRow(null);
   };
 
@@ -297,17 +294,14 @@ function ResponsiveCards({
   // Utility functions
   const formatCellValue = (value, column, row) => {
     if (column.valueFormatter) {
-      // Check if valueFormatter accepts row parameter
-      if (column.valueFormatter.length > 1) {
-        return column.valueFormatter(value, row);
-      }
-      return column.valueFormatter(value);
+      return column.valueFormatter.length > 1
+        ? column.valueFormatter(value, row)
+        : column.valueFormatter(value);
     }
     if (!value) return "";
     if (column.type === "number") return Number(value).toLocaleString();
-    if (column.type === "date") {
+    if (column.type === "date")
       return formatDateForDisplay(value) || String(value);
-    }
     return String(value);
   };
 
@@ -348,6 +342,114 @@ function ResponsiveCards({
       });
     }
     return info;
+  };
+
+  // Render form field based on type
+  const renderFormField = (column, values, onChange) => {
+    const value = values[column.field] || "";
+
+    if (isForeignKeyField(column.field)) {
+      return (
+        <Autocomplete
+          size="small"
+          fullWidth
+          sx={{ mt: 0.5 }}
+          options={getSelectOptions(column.field)}
+          getOptionLabel={(option) => option?.label || ""}
+          value={
+            getSelectOptions(column.field).find((opt) => opt.value === value) ||
+            null
+          }
+          onChange={(event, newValue) =>
+            onChange(column.field, newValue?.value || "")
+          }
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              label={column.headerName.replace("UUID ", "")}
+              placeholder={`Tìm kiếm ${column.headerName
+                .replace("UUID ", "")
+                .toLowerCase()}...`}
+            />
+          )}
+          renderOption={(props, option) => (
+            <Box component="li" {...props}>
+              <Stack>
+                <Typography variant="body2" fontWeight="500">
+                  {option.label}
+                </Typography>
+                {option.description && (
+                  <Typography variant="caption" color="text.secondary">
+                    {option.description}
+                  </Typography>
+                )}
+              </Stack>
+            </Box>
+          )}
+          filterOptions={(options, { inputValue }) =>
+            options.filter(
+              (option) =>
+                option.label.toLowerCase().includes(inputValue.toLowerCase()) ||
+                (option.description &&
+                  option.description
+                    .toLowerCase()
+                    .includes(inputValue.toLowerCase()))
+            )
+          }
+          noOptionsText="Không tìm thấy kết quả"
+          loadingText="Đang tải..."
+        />
+      );
+    }
+
+    if (isBarcodeField(column.field)) {
+      return (
+        <Box sx={{ display: "flex", gap: 1, mt: 0.5 }}>
+          <TextField
+            size="small"
+            fullWidth
+            value={value}
+            onChange={(e) => onChange(column.field, e.target.value)}
+            placeholder={`Nhập ${column.headerName.toLowerCase()}`}
+            variant="outlined"
+          />
+          <Button
+            size="small"
+            variant="outlined"
+            onClick={() => onChange(column.field, generateRandomBarcode())}
+            sx={{ minWidth: "auto", px: 2 }}
+            title="Tạo mã vạch ngẫu nhiên"
+          >
+            🔃
+          </Button>
+        </Box>
+      );
+    }
+
+    const isMultiline = isMultilineField(column.field);
+    const inputType =
+      column.type === "number"
+        ? "number"
+        : column.type === "date"
+        ? "date"
+        : "text";
+    const displayValue =
+      column.type === "date" ? formatDateForInput(value) : value;
+
+    return (
+      <TextField
+        size="small"
+        fullWidth
+        value={displayValue}
+        onChange={(e) => onChange(column.field, e.target.value)}
+        type={inputType}
+        variant="outlined"
+        sx={{ mt: 0.5 }}
+        placeholder={`Nhập ${column.headerName.toLowerCase()}`}
+        multiline={isMultiline}
+        rows={isMultiline ? 2 : 1}
+      />
+    );
   };
 
   // Loading state
@@ -451,15 +553,10 @@ function ResponsiveCards({
       {/* Cards Container */}
       <Box sx={{ flex: 1, overflow: "auto", p: 2, backgroundColor: "grey.50" }}>
         <Stack spacing={2}>
-          {/* Add New Button at bottom */}
+          {/* Add New Button */}
           {onAdd && !isAdding && (
             <Box
-              sx={{
-                display: "flex",
-                justifyContent: "center",
-                mt: 3,
-                pb: 2,
-              }}
+              sx={{ display: "flex", justifyContent: "center", mt: 3, pb: 2 }}
             >
               <Button
                 variant="contained"
@@ -474,7 +571,7 @@ function ResponsiveCards({
             </Box>
           )}
 
-          {/* Add New Form Card - Always show when adding */}
+          {/* Add New Form Card */}
           {isAdding && (
             <Card
               sx={{
@@ -541,101 +638,14 @@ function ResponsiveCards({
                             }}
                           >
                             {isForeignKeyField(column.field)
-                              ? column.headerName.replace("ID ", "")
+                              ? column.headerName.replace("UUID ", "")
                               : column.headerName}{" "}
                             *
                           </Typography>
-                          {isForeignKeyField(column.field) ? (
-                            <FormControl
-                              size="small"
-                              fullWidth
-                              sx={{ mt: 0.5 }}
-                            >
-                              <InputLabel>
-                                {column.headerName.replace("ID ", "")}
-                              </InputLabel>
-                              <Select
-                                value={addValues[column.field] || ""}
-                                label={column.headerName.replace("ID ", "")}
-                                onChange={(e) =>
-                                  handleAddInputChange(
-                                    column.field,
-                                    e.target.value
-                                  )
-                                }
-                              >
-                                {getSelectOptions(column.field).map(
-                                  (option) => (
-                                    <MenuItem
-                                      key={option.id}
-                                      value={option.value}
-                                    >
-                                      {option.label}
-                                    </MenuItem>
-                                  )
-                                )}
-                              </Select>
-                            </FormControl>
-                          ) : (
-                            <TextField
-                              size="small"
-                              fullWidth
-                              value={
-                                column.type === "date"
-                                  ? formatDateForInput(addValues[column.field])
-                                  : addValues[column.field] || ""
-                              }
-                              onChange={(e) =>
-                                handleAddInputChange(
-                                  column.field,
-                                  e.target.value
-                                )
-                              }
-                              type={
-                                column.type === "number"
-                                  ? "number"
-                                  : column.type === "date"
-                                  ? "date"
-                                  : "text"
-                              }
-                              variant="outlined"
-                              sx={{ mt: 0.5 }}
-                              placeholder={`Nhập ${column.headerName.toLowerCase()}`}
-                              multiline={
-                                column.field.includes("address") ||
-                                column.field.includes("warning") ||
-                                column.field.includes("caution") ||
-                                column.field.includes("properties") ||
-                                column.field.includes("composition") ||
-                                column.field.includes("requirements") ||
-                                column.field.includes("first_aid") ||
-                                column.field.includes("preserve")
-                              }
-                              rows={
-                                column.field.includes("address") ||
-                                column.field.includes("warning") ||
-                                column.field.includes("caution") ||
-                                column.field.includes("properties") ||
-                                column.field.includes("composition") ||
-                                column.field.includes("requirements") ||
-                                column.field.includes("first_aid") ||
-                                column.field.includes("preserve")
-                                  ? 2
-                                  : 1
-                              }
-                              onFocus={
-                                column.type === "number"
-                                  ? (e) =>
-                                      e.target.addEventListener(
-                                        "wheel",
-                                        function (e) {
-                                          e.preventDefault();
-                                        },
-                                        { passive: false }
-                                      )
-                                  : undefined
-                              }
-                            />
+                          {renderFormField(
+                            column,
+                            addValues,
+                            handleAddInputChange
                           )}
                         </Box>
                       </Grid>
@@ -645,6 +655,7 @@ function ResponsiveCards({
             </Card>
           )}
 
+          {/* Data Cards */}
           {sortedData.map((row) => {
             const rowId = row.id || Object.values(row)[0];
             const editing = isEditing(rowId);
@@ -690,9 +701,7 @@ function ResponsiveCards({
                           ? "error.main"
                           : "text.primary"
                       }
-                      sx={{
-                        fontSize: "1.1rem",
-                      }}
+                      sx={{ fontSize: "1.1rem" }}
                     >
                       {deleting
                         ? `⚠️ Xác nhận xóa: ${primaryValue}`
@@ -704,11 +713,7 @@ function ResponsiveCards({
                       <Typography
                         variant="body2"
                         color="error.dark"
-                        sx={{
-                          mt: 1,
-                          fontWeight: "medium",
-                          fontSize: "0.9rem",
-                        }}
+                        sx={{ mt: 1, fontWeight: "medium", fontSize: "0.9rem" }}
                       >
                         Bạn có chắc chắn muốn xóa mục này không? Hành động này
                         không thể hoàn tác.
@@ -842,98 +847,11 @@ function ResponsiveCards({
                             </Typography>
 
                             {editing && column.editable ? (
-                              isForeignKeyField(column.field) ? (
-                                <FormControl
-                                  size="small"
-                                  fullWidth
-                                  sx={{ mt: 0.5 }}
-                                >
-                                  <InputLabel>
-                                    {column.headerName.replace("ID ", "")}
-                                  </InputLabel>
-                                  <Select
-                                    value={editValues[column.field] || ""}
-                                    label={column.headerName.replace("ID ", "")}
-                                    onChange={(e) =>
-                                      handleInputChange(
-                                        column.field,
-                                        e.target.value
-                                      )
-                                    }
-                                  >
-                                    {getSelectOptions(column.field).map(
-                                      (option) => (
-                                        <MenuItem
-                                          key={option.id}
-                                          value={option.value}
-                                        >
-                                          {option.label}
-                                        </MenuItem>
-                                      )
-                                    )}
-                                  </Select>
-                                </FormControl>
-                              ) : (
-                                <TextField
-                                  size="small"
-                                  fullWidth
-                                  value={
-                                    column.type === "date"
-                                      ? formatDateForInput(
-                                          editValues[column.field]
-                                        )
-                                      : editValues[column.field] || ""
-                                  }
-                                  onChange={(e) =>
-                                    handleInputChange(
-                                      column.field,
-                                      e.target.value
-                                    )
-                                  }
-                                  type={
-                                    column.type === "number"
-                                      ? "number"
-                                      : column.type === "date"
-                                      ? "date"
-                                      : "text"
-                                  }
-                                  variant="outlined"
-                                  sx={{ mt: 0.5 }}
-                                  multiline={
-                                    column.field.includes("address") ||
-                                    column.field.includes("warning") ||
-                                    column.field.includes("caution") ||
-                                    column.field.includes("properties") ||
-                                    column.field.includes("composition") ||
-                                    column.field.includes("requirements") ||
-                                    column.field.includes("first_aid") ||
-                                    column.field.includes("preserve")
-                                  }
-                                  rows={
-                                    column.field.includes("address") ||
-                                    column.field.includes("warning") ||
-                                    column.field.includes("caution") ||
-                                    column.field.includes("properties") ||
-                                    column.field.includes("composition") ||
-                                    column.field.includes("requirements") ||
-                                    column.field.includes("first_aid") ||
-                                    column.field.includes("preserve")
-                                      ? 2
-                                      : 1
-                                  }
-                                  onFocus={
-                                    column.type === "number"
-                                      ? (e) =>
-                                          e.target.addEventListener(
-                                            "wheel",
-                                            function (e) {
-                                              e.preventDefault();
-                                            },
-                                            { passive: false }
-                                          )
-                                      : undefined
-                                  }
-                                />
+                              renderFormField(
+                                column,
+                                editValues,
+                                handleInputChange,
+                                true
                               )
                             ) : (
                               <Typography
@@ -965,7 +883,7 @@ function ResponsiveCards({
             );
           })}
 
-          {/* No Data Message - Show only when not adding and no data */}
+          {/* No Data Message */}
           {!isAdding && sortedData.length === 0 && (
             <Box
               sx={{
@@ -1010,59 +928,26 @@ const AdminDashboardPage = () => {
   const [departments, setDepartments] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
   const [locations, setLocations] = useState([]);
-  const [lots, setLots] = useState([]);
   const [chemicals, setChemicals] = useState([]);
-  const [detailsInformation, setDetailsInformation] = useState([]);
-  const [chemicalLotLocations, setChemicalLotLocations] = useState([]);
-  const [movementTickets, setMovementTickets] = useState([]);
-  const [requestTickets, setRequestTickets] = useState([]);
-  const [movementDetails, setMovementDetails] = useState([]);
-  const [requestDetails, setRequestDetails] = useState([]);
-  const [leftoverTickets, setLeftoverTickets] = useState([]);
-  const [leftoverDetails, setLeftoverDetails] = useState([]);
-  const [chemicalDetailsInformation, setChemicalDetailsInformation] = useState(
-    []
-  );
+  const [chemicalLocations, setChemicalLocations] = useState([]);
+  const [eximTickets, setEximTickets] = useState([]);
+  const [eximDetails, setEximDetails] = useState([]);
 
   const navigationItems = [
     { label: "Tổng Quan", icon: <DashboardIcon />, key: "dashboard" },
     { label: "Phòng Ban", icon: <BusinessIcon />, key: "departments" },
     { label: "Kho Hàng", icon: <WarehouseIcon />, key: "warehouses" },
     { label: "Vị Trí", icon: <LocationIcon />, key: "locations" },
-    { label: "Lô Hàng", icon: <InventoryIcon />, key: "lots" },
     { label: "Hóa Chất", icon: <ScienceIcon />, key: "chemicals" },
-    { label: "Chi Tiết", icon: <InfoIcon />, key: "details" },
     {
-      label: "Thông Tin Chi Tiết Hóa Chất",
-      icon: <InfoIcon />,
-      key: "chemical-details-info",
+      label: "Phiếu Xuất Nhập",
+      icon: <ImportExportIcon />,
+      key: "exim-tickets",
     },
     {
-      label: "Vị Trí Hóa Chất",
-      icon: <LocationIcon />,
+      label: "Sắp Xếp Hóa Chất",
+      icon: <InventoryIcon />,
       key: "chemical-locations",
-    },
-    { label: "Phiếu Vận Chuyển", icon: <MoveIcon />, key: "movements" },
-    {
-      label: "Chi Tiết Vận Chuyển",
-      icon: <MoveIcon />,
-      key: "movement-details",
-    },
-    { label: "Phiếu Đề Xuất", icon: <RequestIcon />, key: "requests" },
-    {
-      label: "Chi Tiết Đề Xuất",
-      icon: <RequestIcon />,
-      key: "request-details",
-    },
-    {
-      label: "Phiếu Dư Thừa",
-      icon: <InventoryIcon />,
-      key: "leftover-tickets",
-    },
-    {
-      label: "Chi Tiết Dư Thừa",
-      icon: <InventoryIcon />,
-      key: "leftover-details",
     },
   ];
 
@@ -1096,12 +981,11 @@ const AdminDashboardPage = () => {
       editable: true,
     },
     {
-      field: "id_department",
+      field: "uuid_department",
       headerName: "Phòng Ban",
       width: 150,
       editable: true,
-      type: "number",
-      hidden: true, // Ẩn cột ID
+      hidden: true,
     },
     {
       field: "name_department",
@@ -1136,14 +1020,19 @@ const AdminDashboardPage = () => {
       hidden: true,
     },
     {
-      field: "id_warehouse",
+      field: "uuid_warehouse",
       headerName: "Kho",
       width: 80,
       editable: true,
-      type: "number",
-      hidden: true, // Ẩn cột ID
+      hidden: true,
     },
     { field: "name_warehouse", headerName: "Kho Trực Thuộc", width: 150 },
+    {
+      field: "barcode_location",
+      headerName: "Mã Vạch",
+      width: 150,
+      editable: true,
+    },
     {
       field: "shelf",
       headerName: "Kệ",
@@ -1176,23 +1065,6 @@ const AdminDashboardPage = () => {
     },
   ];
 
-  const lotColumns = [
-    { field: "name_lot", headerName: "Tên Lô", width: 200, editable: true },
-    { field: "barcode_lot", headerName: "Mã Vạch", width: 150, editable: true },
-    {
-      field: "created_at",
-      headerName: "Ngày Tạo",
-      width: 150,
-      valueFormatter: (value) => formatDateForDisplay(value),
-    },
-    {
-      field: "updated_at",
-      headerName: "Ngày Cập Nhật",
-      width: 150,
-      valueFormatter: (value) => formatDateForDisplay(value),
-    },
-  ];
-
   const chemicalColumns = [
     {
       field: "name_chemical",
@@ -1206,21 +1078,6 @@ const AdminDashboardPage = () => {
       width: 150,
       editable: true,
     },
-    {
-      field: "created_at",
-      headerName: "Ngày Tạo",
-      width: 150,
-      valueFormatter: (value) => formatDateForDisplay(value),
-    },
-    {
-      field: "updated_at",
-      headerName: "Ngày Cập Nhật",
-      width: 150,
-      valueFormatter: (value) => formatDateForDisplay(value),
-    },
-  ];
-
-  const detailsColumns = [
     {
       field: "hazard_warning",
       headerName: "Cảnh Báo Nguy Hại",
@@ -1265,14 +1122,14 @@ const AdminDashboardPage = () => {
     },
     {
       field: "manufacturer_name",
-      headerName: "Nhà Cung Cấp",
+      headerName: "Tên Nhà Cung Cấp",
       width: 150,
       editable: true,
     },
     {
       field: "manufacturer_address",
       headerName: "Địa Chỉ NCC",
-      width: 150,
+      width: 200,
       editable: true,
     },
     {
@@ -1301,34 +1158,107 @@ const AdminDashboardPage = () => {
     },
   ];
 
+  const eximTicketColumns = [
+    { field: "type", headerName: "Loại", width: 100, editable: true },
+    { field: "status", headerName: "Trạng Thái", width: 120, editable: true },
+    {
+      field: "from_warehouse_uuid",
+      headerName: "Từ Kho",
+      width: 120,
+      editable: true,
+      hidden: true,
+    },
+    { field: "from_warehouse_name", headerName: "Từ Kho", width: 120 },
+    {
+      field: "to_warehouse_uuid",
+      headerName: "Đến Kho",
+      width: 120,
+      editable: true,
+      hidden: true,
+    },
+    { field: "to_warehouse_name", headerName: "Đến Kho", width: 120 },
+    {
+      field: "barcode_exim",
+      headerName: "Mã Vạch",
+      width: 150,
+      editable: true,
+    },
+    {
+      field: "exported_by",
+      headerName: "Người Xuất",
+      width: 120,
+      editable: true,
+      type: "number",
+    },
+    {
+      field: "imported_by",
+      headerName: "Người Nhập",
+      width: 120,
+      editable: true,
+      type: "number",
+    },
+    {
+      field: "export_date",
+      headerName: "Ngày Xuất",
+      width: 120,
+      editable: true,
+      type: "date",
+    },
+    {
+      field: "import_date",
+      headerName: "Ngày Nhập",
+      width: 120,
+      editable: true,
+      type: "date",
+    },
+    {
+      field: "note",
+      headerName: "Ghi Chú",
+      width: 200,
+      editable: true,
+    },
+    {
+      field: "created_at",
+      headerName: "Ngày Tạo",
+      width: 150,
+      valueFormatter: (value) => formatDateForDisplay(value),
+    },
+    {
+      field: "updated_at",
+      headerName: "Ngày Cập Nhật",
+      width: 150,
+      valueFormatter: (value) => formatDateForDisplay(value),
+    },
+  ];
+
   const chemicalLocationColumns = [
     {
-      field: "id_chemical",
-      headerName: "Hóa Chất",
+      field: "uuid_location",
+      headerName: "Vị Trí",
       width: 100,
       editable: true,
-      type: "number",
-      hidden: true, // Ẩn cột ID
+      hidden: true,
+    },
+    {
+      field: "location_info",
+      headerName: "Vị Trí",
+      width: 150,
+      valueFormatter: (value, row) => {
+        if (row && row.shelf && row.divider && row.tier) {
+          return `Kệ ${row.shelf} - Ngăn ${row.divider} - Tầng ${row.tier}`;
+        }
+        return "N/A";
+      },
+    },
+    {
+      field: "uuid_exim_details",
+      headerName: "Chi Tiết Xuất Nhập",
+      width: 200,
+      editable: true,
+      hidden: true,
     },
     { field: "name_chemical", headerName: "Hóa Chất", width: 150 },
-    {
-      field: "id_lot",
-      headerName: "Lô",
-      width: 80,
-      editable: true,
-      type: "number",
-      hidden: true, // Ẩn cột ID
-    },
-    { field: "name_lot", headerName: "Lô", width: 120 },
-    {
-      field: "id_location",
-      headerName: "Vị Trí",
-      width: 90,
-      editable: true,
-      type: "number",
-      hidden: true, // Ẩn cột ID
-    },
-    { field: "name_warehouse", headerName: "Kho", width: 120 },
+    { field: "barcode_exim", headerName: "Mã Vạch Phiếu", width: 150 },
     {
       field: "quantity_chemical",
       headerName: "Số Lượng",
@@ -1372,386 +1302,11 @@ const AdminDashboardPage = () => {
     },
   ];
 
-  const movementColumns = [
-    { field: "type", headerName: "Loại", width: 100, editable: true },
-    { field: "status", headerName: "Trạng Thái", width: 120, editable: true },
-    {
-      field: "from_warehouse_id",
-      headerName: "Từ Kho",
-      width: 120,
-      editable: true,
-      type: "number",
-      hidden: true,
-    },
-    { field: "from_warehouse_name", headerName: "Từ Kho", width: 120 },
-    {
-      field: "to_warehouse_id",
-      headerName: "Đến Kho",
-      width: 120,
-      editable: true,
-      type: "number",
-      hidden: true,
-    },
-    { field: "to_warehouse_name", headerName: "Đến Kho", width: 120 },
-    {
-      field: "barcode_movement",
-      headerName: "Mã Vạch",
-      width: 150,
-      editable: true,
-    },
-    {
-      field: "exported_by",
-      headerName: "Người Xuất",
-      width: 120,
-      editable: true,
-      type: "number",
-    },
-    {
-      field: "imported_by",
-      headerName: "Người Nhập",
-      width: 120,
-      editable: true,
-      type: "number",
-    },
-    {
-      field: "export_date",
-      headerName: "Ngày Xuất",
-      width: 120,
-      editable: true,
-      type: "date",
-    },
-    {
-      field: "import_date",
-      headerName: "Ngày Nhập",
-      width: 120,
-      editable: true,
-      type: "date",
-    },
-    {
-      field: "created_at",
-      headerName: "Ngày Tạo",
-      width: 150,
-      valueFormatter: (value) => formatDateForDisplay(value),
-    },
-    {
-      field: "updated_at",
-      headerName: "Ngày Cập Nhật",
-      width: 150,
-      valueFormatter: (value) => formatDateForDisplay(value),
-    },
-  ];
-
-  const requestColumns = [
-    {
-      field: "id_fastwork",
-      headerName: "ID Fastwork",
-      width: 120,
-      editable: true,
-      type: "number",
-    },
-    {
-      field: "request_date",
-      headerName: "Ngày Đề Xuất",
-      width: 120,
-      editable: true,
-      type: "date",
-    },
-    {
-      field: "request_status",
-      headerName: "Trạng Thái",
-      width: 120,
-      editable: true,
-    },
-    {
-      field: "request_type",
-      headerName: "Loại Đề Xuất",
-      width: 120,
-      editable: true,
-    },
-    {
-      field: "request_notes",
-      headerName: "Ghi Chú",
-      width: 200,
-      editable: true,
-    },
-    {
-      field: "created_at",
-      headerName: "Ngày Tạo",
-      width: 150,
-      valueFormatter: (value) => formatDateForDisplay(value),
-    },
-    {
-      field: "updated_at",
-      headerName: "Ngày Cập Nhật",
-      width: 150,
-      valueFormatter: (value) => formatDateForDisplay(value),
-    },
-  ];
-
-  const movementDetailsColumns = [
-    {
-      field: "uuid_movement_ticket",
-      headerName: "Phiếu Vận Chuyển",
-      width: 200,
-      editable: true,
-      type: "select",
-      options: "id_movement_ticket",
-    },
-    {
-      field: "uuid_chemical_lot_location",
-      headerName: "Vị Trí Hóa Chất",
-      width: 200,
-      editable: true,
-      type: "select",
-      options: "id_chemical_lot_location",
-    },
-    {
-      field: "requested_quantity",
-      headerName: "Số Lượng Yêu Cầu",
-      width: 150,
-      type: "number",
-      editable: true,
-    },
-    {
-      field: "actually_quantity",
-      headerName: "Số Lượng Thực Tế",
-      width: 150,
-      type: "number",
-      editable: true,
-    },
-    {
-      field: "left_quantity",
-      headerName: "Số Lượng Còn Lại",
-      width: 150,
-      type: "number",
-      editable: true,
-    },
-    {
-      field: "created_at",
-      headerName: "Ngày Tạo",
-      width: 150,
-      valueFormatter: (value) => formatDateForDisplay(value),
-    },
-    {
-      field: "updated_at",
-      headerName: "Ngày Cập Nhật",
-      width: 150,
-      valueFormatter: (value) => formatDateForDisplay(value),
-    },
-  ];
-
-  const requestDetailsColumns = [
-    {
-      field: "uuid_request_ticket",
-      headerName: "Phiếu Đề Xuất",
-      width: 200,
-      editable: true,
-      type: "select",
-      options: "id_request_ticket",
-    },
-    {
-      field: "uuid_chemical",
-      headerName: "Hóa Chất",
-      width: 200,
-      editable: true,
-      type: "select",
-      options: "id_chemical",
-    },
-    {
-      field: "requested_quantity",
-      headerName: "Số Lượng Yêu Cầu",
-      width: 150,
-      type: "number",
-      editable: true,
-    },
-    {
-      field: "requested_weight",
-      headerName: "Khối Lượng Yêu Cầu",
-      width: 150,
-      type: "number",
-      editable: true,
-    },
-    {
-      field: "created_at",
-      headerName: "Ngày Tạo",
-      width: 150,
-      valueFormatter: (value) => formatDateForDisplay(value),
-    },
-    {
-      field: "updated_at",
-      headerName: "Ngày Cập Nhật",
-      width: 150,
-      valueFormatter: (value) => formatDateForDisplay(value),
-    },
-  ];
-
-  const leftoverTicketColumns = [
-    {
-      field: "uuid_movement_ticket",
-      headerName: "Phiếu Vận Chuyển",
-      width: 200,
-      editable: true,
-      type: "select",
-      options: "id_movement_ticket",
-    },
-    {
-      field: "barcode_leftover",
-      headerName: "Mã Vạch Dư Thừa",
-      width: 150,
-      editable: true,
-    },
-    {
-      field: "status",
-      headerName: "Trạng Thái",
-      width: 150,
-      editable: true,
-      type: "select",
-      options: ["pending", "in_progress", "completed", "cancelled"],
-    },
-    {
-      field: "unprocessed_quantity",
-      headerName: "Số Lượng Chưa Xử Lý",
-      width: 180,
-      type: "number",
-      editable: true,
-    },
-    {
-      field: "unprocessed_weight",
-      headerName: "Khối Lượng Chưa Xử Lý",
-      width: 180,
-      type: "number",
-      editable: true,
-    },
-    {
-      field: "created_date",
-      headerName: "Ngày Tạo Phiếu",
-      width: 150,
-      type: "date",
-      editable: true,
-      valueFormatter: (value) => formatDateForDisplay(value),
-    },
-    {
-      field: "completed_date",
-      headerName: "Ngày Hoàn Thành",
-      width: 150,
-      type: "date",
-      editable: true,
-      valueFormatter: (value) => formatDateForDisplay(value),
-    },
-    {
-      field: "created_at",
-      headerName: "Ngày Tạo",
-      width: 150,
-      valueFormatter: (value) => formatDateForDisplay(value),
-    },
-    {
-      field: "updated_at",
-      headerName: "Ngày Cập Nhật",
-      width: 150,
-      valueFormatter: (value) => formatDateForDisplay(value),
-    },
-  ];
-
-  const leftoverDetailsColumns = [
-    {
-      field: "uuid_leftover_ticket",
-      headerName: "Phiếu Dư Thừa",
-      width: 200,
-      editable: true,
-      type: "select",
-      options: "id_leftover_ticket",
-    },
-    {
-      field: "id_chemical_lot",
-      headerName: "Lô Hóa Chất",
-      width: 150,
-      type: "number",
-      editable: true,
-    },
-    {
-      field: "leftover_quantity",
-      headerName: "Số Lượng Dư Thừa",
-      width: 150,
-      type: "number",
-      editable: true,
-    },
-    {
-      field: "leftover_weight",
-      headerName: "Khối Lượng Dư Thừa",
-      width: 150,
-      type: "number",
-      editable: true,
-    },
-    {
-      field: "reason_leftover",
-      headerName: "Lý Do Dư Thừa",
-      width: 200,
-      editable: true,
-    },
-    {
-      field: "actual_processed_quantity",
-      headerName: "Số Lượng Đã Xử Lý",
-      width: 180,
-      type: "number",
-      editable: true,
-    },
-    {
-      field: "actual_processed_weight",
-      headerName: "Khối Lượng Đã Xử Lý",
-      width: 180,
-      type: "number",
-      editable: true,
-    },
-    {
-      field: "created_at",
-      headerName: "Ngày Tạo",
-      width: 150,
-      valueFormatter: (value) => formatDateForDisplay(value),
-    },
-    {
-      field: "updated_at",
-      headerName: "Ngày Cập Nhật",
-      width: 150,
-      valueFormatter: (value) => formatDateForDisplay(value),
-    },
-  ];
-
-  const chemicalDetailsInformationColumns = [
-    {
-      field: "uuid_chemical",
-      headerName: "Hóa Chất",
-      width: 200,
-      editable: true,
-      type: "select",
-      options: "id_chemical",
-    },
-    {
-      field: "uuid_details_information",
-      headerName: "Thông Tin Chi Tiết",
-      width: 200,
-      editable: true,
-      type: "select",
-      options: "id_details_information",
-    },
-    {
-      field: "created_at",
-      headerName: "Ngày Tạo",
-      width: 150,
-      valueFormatter: (value) => formatDateForDisplay(value),
-    },
-    {
-      field: "updated_at",
-      headerName: "Ngày Cập Nhật",
-      width: 150,
-      valueFormatter: (value) => formatDateForDisplay(value),
-    },
-  ];
-
   // Generic data loader function
   const loadData = async (apiMethod, setter, errorMessage) => {
     try {
       const response = await apiMethod();
-      setter(response.data);
+      setter(response.data || []);
     } catch (err) {
       console.error(`Error loading data:`, err);
       setError(errorMessage);
@@ -1759,74 +1314,61 @@ const AdminDashboardPage = () => {
   };
 
   // Load data functions
-  const loadDepartments = () =>
-    loadData(
-      api.getDepartments,
-      setDepartments,
-      "Không thể tải dữ liệu phòng ban"
-    );
-  const loadWarehouses = () =>
-    loadData(api.getWarehouses, setWarehouses, "Không thể tải dữ liệu kho");
-  const loadLocations = () =>
-    loadData(api.getLocations, setLocations, "Không thể tải dữ liệu vị trí");
-  const loadLots = () =>
-    loadData(api.getLots, setLots, "Không thể tải dữ liệu lô hàng");
-  const loadChemicals = () =>
-    loadData(api.getChemicals, setChemicals, "Không thể tải dữ liệu hóa chất");
-  const loadDetailsInformation = () =>
-    loadData(
-      api.getDetailsInformation,
-      setDetailsInformation,
-      "Không thể tải thông tin chi tiết"
-    );
-  const loadChemicalLotLocations = () =>
-    loadData(
-      api.getChemicalLotLocations,
-      setChemicalLotLocations,
-      "Không thể tải dữ liệu vị trí hóa chất"
-    );
-  const loadMovementTickets = () =>
-    loadData(
-      api.getMovementTickets,
-      setMovementTickets,
-      "Không thể tải phiếu vận chuyển"
-    );
-  const loadRequestTickets = () =>
-    loadData(
-      api.getRequestTickets,
-      setRequestTickets,
-      "Không thể tải phiếu đề xuất"
-    );
-  const loadMovementDetails = () =>
-    loadData(
-      api.getMovementDetails,
-      setMovementDetails,
-      "Không thể tải dữ liệu chi tiết vận chuyển"
-    );
-  const loadRequestDetails = () =>
-    loadData(
-      api.getRequestDetails,
-      setRequestDetails,
-      "Không thể tải dữ liệu chi tiết đề xuất"
-    );
-  const loadLeftoverTickets = () =>
-    loadData(
-      api.getLeftoverTickets,
-      setLeftoverTickets,
-      "Không thể tải dữ liệu phiếu dư thừa"
-    );
-  const loadLeftoverDetails = () =>
-    loadData(
-      api.getLeftoverDetails,
-      setLeftoverDetails,
-      "Không thể tải dữ liệu chi tiết dư thừa"
-    );
-  const loadChemicalDetailsInformation = () =>
-    loadData(
-      api.getChemicalDetailsInformation,
-      setChemicalDetailsInformation,
-      "Không thể tải dữ liệu thông tin chi tiết hóa chất"
-    );
+  const loadDepartments = useCallback(
+    () =>
+      loadData(
+        api.getDepartments,
+        setDepartments,
+        "Không thể tải dữ liệu phòng ban"
+      ),
+    []
+  );
+  const loadWarehouses = useCallback(
+    () =>
+      loadData(api.getWarehouses, setWarehouses, "Không thể tải dữ liệu kho"),
+    []
+  );
+  const loadLocations = useCallback(
+    () =>
+      loadData(api.getLocations, setLocations, "Không thể tải dữ liệu vị trí"),
+    []
+  );
+  const loadChemicals = useCallback(
+    () =>
+      loadData(
+        api.getChemicals,
+        setChemicals,
+        "Không thể tải dữ liệu hóa chất"
+      ),
+    []
+  );
+  const loadChemicalLocations = useCallback(
+    () =>
+      loadData(
+        api.getChemicalLocations,
+        setChemicalLocations,
+        "Không thể tải dữ liệu vị trí hóa chất"
+      ),
+    []
+  );
+  const loadEximTickets = useCallback(
+    () =>
+      loadData(
+        api.getEximTickets,
+        setEximTickets,
+        "Không thể tải phiếu xuất nhập"
+      ),
+    []
+  );
+  const loadEximDetails = useCallback(
+    () =>
+      loadData(
+        api.getEximDetails,
+        setEximDetails,
+        "Không thể tải chi tiết phiếu xuất nhập"
+      ),
+    []
+  );
 
   // Load data on component mount and tab change
   useEffect(() => {
@@ -1835,26 +1377,19 @@ const AdminDashboardPage = () => {
       setError(null);
 
       try {
-        // Always load departments, warehouses, locations, lots, chemicals for dropdowns
+        // Always load departments, warehouses, locations, chemicals for dropdowns
         await Promise.all([
           loadDepartments(),
           loadWarehouses(),
           loadLocations(),
-          loadLots(),
           loadChemicals(),
+          loadEximDetails(),
         ]);
 
         // Load specific tab data
         const dataLoaders = {
-          6: loadDetailsInformation,
-          7: loadChemicalLotLocations,
-          8: loadMovementTickets,
-          9: loadRequestTickets,
-          10: loadMovementDetails,
-          11: loadRequestDetails,
-          12: loadLeftoverTickets,
-          13: loadLeftoverDetails,
-          14: loadChemicalDetailsInformation,
+          5: loadEximTickets,
+          6: loadChemicalLocations,
         };
 
         const loader = dataLoaders[currentTab];
@@ -1870,7 +1405,16 @@ const AdminDashboardPage = () => {
     };
 
     loadTabData();
-  }, [currentTab]);
+  }, [
+    currentTab,
+    loadDepartments,
+    loadWarehouses,
+    loadLocations,
+    loadChemicals,
+    loadEximTickets,
+    loadEximDetails,
+    loadChemicalLocations,
+  ]);
 
   const handleNavigation = (index) => {
     setCurrentTab(index);
@@ -1891,94 +1435,224 @@ const AdminDashboardPage = () => {
         value: departments.length,
         color: "#667eea",
         icon: <BusinessIcon />,
+        trend: "Stable",
       },
       {
         title: "Kho Hàng",
         value: warehouses.length,
-        color: "#f093fb",
+        color: "#3B82F6",
         icon: <WarehouseIcon />,
+        trend: "+2",
       },
       {
         title: "Hóa Chất",
         value: chemicals.length,
-        color: "#4facfe",
+        color: "#10B981",
         icon: <ScienceIcon />,
+        trend: "+15%",
       },
       {
-        title: "Vị Trí",
-        value: chemicalLotLocations.length,
-        color: "#fa709a",
+        title: "Vị Trí Lưu Trữ",
+        value: chemicalLocations.length,
+        color: "#8B5CF6",
         icon: <LocationIcon />,
+        trend: "+5%",
+      },
+    ];
+
+    const quickActions = [
+      {
+        icon: <BusinessIcon />,
+        label: "Quản lý Phòng Ban",
+        onClick: () => handleNavigation(1),
+        gradient: "linear-gradient(45deg, #667eea, #764ba2)",
+      },
+      {
+        icon: <WarehouseIcon />,
+        label: "Quản lý Kho Hàng",
+        onClick: () => handleNavigation(2),
+        gradient: "linear-gradient(45deg, #3B82F6, #1E40AF)",
+      },
+      {
+        icon: <ScienceIcon />,
+        label: "Quản lý Hóa Chất",
+        onClick: () => handleNavigation(4),
+        gradient: "linear-gradient(45deg, #10B981, #059669)",
+      },
+      {
+        icon: <InventoryIcon />,
+        label: "Sắp Xếp Hóa Chất",
+        onClick: () => handleNavigation(6),
+        gradient: "linear-gradient(45deg, #8B5CF6, #7C3AED)",
       },
     ];
 
     return (
-      <Box sx={{ height: "100%", overflow: "auto", p: 2 }}>
-        <Typography
-          variant="h4"
-          gutterBottom
-          fontWeight="bold"
-          color="primary.main"
-        >
-          🏭 Hệ Thống Quản Lý Kho Hóa Chất
-        </Typography>
-
-        <Grid container spacing={3} sx={{ mb: 4 }}>
-          {statsData.map((item, index) => (
-            <Grid size={{ xs: 12, sm: 6, md: 3 }} key={index}>
-              <Card
+      <Container maxWidth="xl" sx={{ py: 4 }}>
+        {/* Header */}
+        <Box sx={{ mb: 6 }}>
+          <Stack direction="row" alignItems="center" spacing={2} sx={{ mb: 2 }}>
+            <Avatar
+              sx={{
+                width: 60,
+                height: 60,
+                background: "linear-gradient(45deg, #667eea, #764ba2)",
+              }}
+            >
+              <DashboardIcon sx={{ fontSize: 30 }} />
+            </Avatar>
+            <Box>
+              <Typography
+                variant="h3"
+                component="h1"
                 sx={{
-                  background: `linear-gradient(135deg, ${item.color} 0%, ${item.color}aa 100%)`,
-                  color: "white",
-                  height: 120,
+                  fontWeight: 700,
+                  background: "linear-gradient(45deg, #667eea, #764ba2)",
+                  backgroundClip: "text",
+                  WebkitBackgroundClip: "text",
+                  WebkitTextFillColor: "transparent",
                 }}
               >
-                <CardContent>
-                  <Box sx={{ display: "flex", alignItems: "center", mb: 1 }}>
-                    {item.icon}
-                    <Typography variant="h6" fontWeight="bold" sx={{ ml: 1 }}>
-                      {item.title}
-                    </Typography>
-                  </Box>
-                  <Typography variant="h3" fontWeight="bold">
-                    {item.value}
+                🏭 Admin Dashboard
+              </Typography>
+              <Typography variant="h6" color="text.secondary">
+                Hệ thống quản lý kho hóa chất và màu sắc
+              </Typography>
+            </Box>
+          </Stack>
+        </Box>
+
+        {/* Statistics */}
+        <Grid container spacing={3} sx={{ mb: 4 }}>
+          {statsData.map((stat, index) => (
+            <Grid size={{ xs: 12, sm: 6, md: 3 }} key={index}>
+              <Card
+                elevation={0}
+                sx={{
+                  p: 3,
+                  height: "100%",
+                  background:
+                    "linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%)",
+                  border: "1px solid rgba(0, 0, 0, 0.05)",
+                  borderRadius: "20px",
+                  transition: "all 0.3s ease",
+                  "&:hover": {
+                    transform: "translateY(-4px)",
+                    boxShadow: "0 12px 24px rgba(0, 0, 0, 0.1)",
+                  },
+                }}
+              >
+                <Stack spacing={2} alignItems="center" textAlign="center">
+                  <Avatar
+                    sx={{
+                      width: 50,
+                      height: 50,
+                      background: `linear-gradient(45deg, ${stat.color}, ${stat.color}aa)`,
+                    }}
+                  >
+                    {stat.icon}
+                  </Avatar>
+                  <Typography variant="h4" fontWeight="bold">
+                    {stat.value}
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    {stat.title}
                   </Typography>
                   <Chip
-                    label="Hoạt động"
+                    label={stat.trend}
                     size="small"
                     sx={{
-                      backgroundColor: "rgba(255,255,255,0.2)",
-                      color: "white",
-                      mt: 1,
+                      background: `linear-gradient(45deg, ${stat.color}22, ${stat.color}44)`,
+                      color: stat.color,
+                      fontWeight: 600,
                     }}
                   />
-                </CardContent>
+                </Stack>
               </Card>
             </Grid>
           ))}
         </Grid>
 
-        <Paper
+        {/* Quick Actions */}
+        <Card
+          elevation={0}
           sx={{
-            p: 3,
+            p: 4,
+            mb: 4,
+            borderRadius: "20px",
+            background: "linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%)",
+            border: "1px solid rgba(0, 0, 0, 0.05)",
+          }}
+        >
+          <Typography
+            variant="h5"
+            fontWeight="bold"
+            gutterBottom
+            sx={{ mb: 3 }}
+          >
+            🚀 Truy Cập Nhanh
+          </Typography>
+          <Grid container spacing={3}>
+            {quickActions.map((action, index) => (
+              <Grid size={{ xs: 12, sm: 6, md: 3 }} key={index}>
+                <Button
+                  variant="contained"
+                  fullWidth
+                  startIcon={action.icon}
+                  onClick={action.onClick}
+                  sx={{
+                    py: 2,
+                    borderRadius: "12px",
+                    background: action.gradient,
+                    "&:hover": {
+                      transform: "translateY(-2px)",
+                      boxShadow: "0 8px 25px rgba(0, 0, 0, 0.15)",
+                    },
+                    transition: "all 0.3s ease",
+                  }}
+                >
+                  {action.label}
+                </Button>
+              </Grid>
+            ))}
+          </Grid>
+        </Card>
+
+        {/* Summary Information */}
+        <Paper
+          elevation={0}
+          sx={{
+            p: 4,
+            borderRadius: "20px",
             background: "linear-gradient(135deg, #667eea 0%, #764ba2 100%)",
             color: "white",
           }}
         >
-          <Typography variant="h5" gutterBottom fontWeight="bold">
-            📊 Thống Kê Nhanh
-          </Typography>
-          <Typography variant="body1">
+          <Stack direction="row" alignItems="center" spacing={2} sx={{ mb: 3 }}>
+            <Avatar
+              sx={{
+                width: 50,
+                height: 50,
+                background: "rgba(255, 255, 255, 0.2)",
+              }}
+            >
+              <AssessmentIcon sx={{ fontSize: 24 }} />
+            </Avatar>
+            <Typography variant="h5" fontWeight="bold">
+              📊 Tổng Quan Hệ Thống
+            </Typography>
+          </Stack>
+          <Typography variant="body1" sx={{ lineHeight: 1.8 }}>
             Hệ thống đang quản lý{" "}
             <strong>{departments.length} phòng ban</strong>,{" "}
             <strong>{warehouses.length} kho hàng</strong>, và{" "}
             <strong>{chemicals.length} loại hóa chất</strong> khác nhau. Tổng
-            cộng có{" "}
-            <strong>{chemicalLotLocations.length} vị trí lưu trữ</strong> đang
-            được sử dụng.
+            cộng có <strong>{chemicalLocations.length} vị trí lưu trữ</strong>{" "}
+            đang được sử dụng với các phiếu xuất nhập được theo dõi một cách chi
+            tiết và chính xác.
           </Typography>
         </Paper>
-      </Box>
+      </Container>
     );
   };
 
@@ -2016,16 +1690,6 @@ const AdminDashboardPage = () => {
         title: "Danh sách vị trí lưu trữ",
       },
       4: {
-        data: lots,
-        columns: lotColumns,
-        idField: "uuid_lot",
-        updateApi: api.updateLot,
-        createApi: api.createLot,
-        deleteApi: api.deleteLot,
-        reloadFn: loadLots,
-        title: "Danh sách lô hàng",
-      },
-      5: {
         data: chemicals,
         columns: chemicalColumns,
         idField: "uuid_chemical",
@@ -2035,99 +1699,25 @@ const AdminDashboardPage = () => {
         reloadFn: loadChemicals,
         title: "Danh sách hóa chất",
       },
+      5: {
+        data: eximTickets,
+        columns: eximTicketColumns,
+        idField: "uuid_exim_ticket",
+        updateApi: api.updateEximTicket,
+        createApi: api.createEximTicket,
+        deleteApi: api.deleteEximTicket,
+        reloadFn: loadEximTickets,
+        title: "Phiếu xuất nhập",
+      },
       6: {
-        data: detailsInformation,
-        columns: detailsColumns,
-        idField: "uuid_details_information",
-        updateApi: api.updateDetailsInformation,
-        createApi: api.createDetailsInformation,
-        deleteApi: api.deleteDetailsInformation,
-        reloadFn: loadDetailsInformation,
-        title: "Thông tin chi tiết hóa chất",
-      },
-      7: {
-        data: chemicalLotLocations,
+        data: chemicalLocations,
         columns: chemicalLocationColumns,
-        idField: "uuid_chemical_lot_location",
-        updateApi: api.updateChemicalLotLocation,
-        createApi: api.createChemicalLotLocation,
-        deleteApi: api.deleteChemicalLotLocation,
-        reloadFn: loadChemicalLotLocations,
-        title: "Vị trí hóa chất trong kho",
-      },
-      8: {
-        data: movementTickets,
-        columns: movementColumns,
-        idField: "uuid_movement_ticket",
-        updateApi: api.updateMovementTicket,
-        createApi: api.createMovementTicket,
-        deleteApi: api.deleteMovementTicket,
-        reloadFn: loadMovementTickets,
-        title: "Phiếu vận chuyển",
-      },
-      9: {
-        data: requestTickets,
-        columns: requestColumns,
-        idField: "uuid_request_ticket",
-        updateApi: api.updateRequestTicket,
-        createApi: api.createRequestTicket,
-        deleteApi: api.deleteRequestTicket,
-        reloadFn: loadRequestTickets,
-        title: "Phiếu đề xuất mua hàng",
-      },
-      10: {
-        data: movementDetails,
-        columns: movementDetailsColumns,
-        idField: "uuid_movement_details",
-        updateApi: api.updateMovementDetail,
-        createApi: api.createMovementDetail,
-        deleteApi: api.deleteMovementDetail,
-        reloadFn: loadMovementDetails,
-        title: "Chi tiết phiếu vận chuyển",
-      },
-      11: {
-        data: requestDetails,
-        columns: requestDetailsColumns,
-        idField: "uuid_request_details",
-        updateApi: api.updateRequestDetail,
-        createApi: api.createRequestDetail,
-        deleteApi: api.deleteRequestDetail,
-        reloadFn: loadRequestDetails,
-        title: "Chi tiết phiếu đề xuất",
-      },
-      12: {
-        data: leftoverTickets,
-        columns: leftoverTicketColumns,
-        idField: "uuid_leftover_ticket",
-        updateApi: api.updateLeftoverTicket,
-        createApi: api.createLeftoverTicket,
-        deleteApi: api.deleteLeftoverTicket,
-        reloadFn: loadLeftoverTickets,
-        title: "Phiếu xử lý dư thừa",
-      },
-      13: {
-        data: leftoverDetails,
-        columns: leftoverDetailsColumns,
-        idField: "uuid_leftover_details",
-        updateApi: api.updateLeftoverDetail,
-        createApi: api.createLeftoverDetail,
-        deleteApi: api.deleteLeftoverDetail,
-        reloadFn: loadLeftoverDetails,
-        title: "Chi tiết xử lý dư thừa",
-      },
-      14: {
-        data: chemicalDetailsInformation,
-        columns: chemicalDetailsInformationColumns,
-        idField: "id_chemical", // Special case: composite key
-        updateApi: null, // No update for many-to-many relationship
-        createApi: api.createChemicalDetailsInformation,
-        deleteApi: (data) =>
-          api.deleteChemicalDetailsInformation(
-            data.id_chemical,
-            data.id_details_information
-          ),
-        reloadFn: loadChemicalDetailsInformation,
-        title: "Liên kết thông tin chi tiết hóa chất",
+        idField: "uuid_chemical_location",
+        updateApi: api.updateChemicalLocation,
+        createApi: api.createChemicalLocation,
+        deleteApi: api.deleteChemicalLocation,
+        reloadFn: loadChemicalLocations,
+        title: "Sắp xếp hóa chất trong kho",
       },
     };
 
@@ -2161,7 +1751,7 @@ const AdminDashboardPage = () => {
     <Box
       sx={{
         display: "flex",
-        minHeight: "calc(100vh - 80px)", // Trừ đi chiều cao của NavigationBar
+        minHeight: "calc(100vh - 80px)",
         overflow: "hidden",
       }}
     >
@@ -2173,13 +1763,13 @@ const AdminDashboardPage = () => {
         sx={{
           width: drawerOpen ? DRAWER_WIDTH : 0,
           flexShrink: 0,
-          zIndex: 1200, // Thấp hơn NavigationBar (1300)
+          zIndex: 1200,
           "& .MuiDrawer-paper": {
             width: DRAWER_WIDTH,
             background: "linear-gradient(180deg, #667eea 0%, #764ba2 100%)",
             color: "white",
             borderRight: "none",
-            marginTop: isMobile ? 0 : "80px", // Để chỗ cho NavigationBar trên desktop
+            marginTop: isMobile ? 0 : "80px",
             height: isMobile ? "100%" : "calc(100% - 80px)",
           },
         }}
@@ -2260,7 +1850,7 @@ const AdminDashboardPage = () => {
       <Box
         sx={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}
       >
-        {/* Mobile Header - Chỉ hiển thị button để mở drawer */}
+        {/* Mobile Header */}
         {isMobile && (
           <Box
             sx={{
@@ -2335,17 +1925,10 @@ const AdminDashboardPage = () => {
                         departments,
                         warehouses,
                         locations,
-                        lots,
                         chemicals,
-                        detailsInformation,
-                        chemicalLotLocations,
-                        movementTickets,
-                        requestTickets,
-                        movementDetails,
-                        requestDetails,
-                        leftoverTickets,
-                        leftoverDetails,
-                        chemicalDetailsInformation,
+                        chemicalLocations,
+                        eximTickets,
+                        eximDetails,
                       }}
                     />
                   ) : null;

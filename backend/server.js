@@ -3,19 +3,39 @@
 const express = require("express");
 // const router = express.Router();
 // const sql = require("mssql");
-const mysql = require("mysql2");
+const mysql = require("mysql2/promise");
 const cors = require("cors");
 // const multer = require("multer");
 // const { google } = require("googleapis");
 // const { Readable } = require("stream");
-// const jwt = require("jsonwebtoken");
-// const bcrypt = require("bcryptjs");
+const jwt = require("jsonwebtoken");
+const bcrypt = require("bcryptjs");
 // const bodyParser = require("body-parser");
 require("dotenv").config();
 
 const app = express();
+
+// Middleware
 app.use(cors());
 app.use(express.json());
+
+// Request logger middleware
+app.use((req, res, next) => {
+  const startTime = new Date();
+  // console.log(`[${startTime.toISOString()}] ${req.method} ${req.url}`);
+
+  res.on("finish", () => {
+    const endTime = new Date();
+    const duration = endTime - startTime;
+    // console.log(
+    //   `[${endTime.toISOString()}] ${req.method} ${req.url} - ${
+    //     res.statusCode
+    //   } (${duration}ms)`
+    // );
+  });
+
+  next();
+});
 
 // MySQL Configuration for main database
 const sigpWarehouseConnection = mysql.createPool({
@@ -49,1443 +69,2243 @@ const dataHiTimesheetConnection = mysql.createPool({
   multipleStatements: true,
 });
 
-sigpWarehouseConnection.getConnection((err, connection) => {
-  if (err) {
-    console.error("Error connecting to SIGP Warehouse MySQL database:", err);
-  } else {
-    console.log("Successfully connected to SIGP Warehouse MySQL database");
-    connection.release();
-  }
-});
-
-dataHiTimesheetConnection.getConnection((err, connection) => {
-  if (err) {
-    console.error("Error connecting to Data Hi Timesheet MySQL database:", err);
-  } else {
-    console.log("Successfully connected to Data Hi Timesheet MySQL database");
-    connection.release();
-  }
-});
-
-// Helper function to execute queries
-const executeQuery = (query, params = []) => {
-  return new Promise((resolve, reject) => {
-    sigpWarehouseConnection.execute(query, params, (err, results) => {
-      if (err) {
-        reject(err);
-      } else {
-        resolve(results);
-      }
-    });
-  });
-};
-
-// =============================================================================
-// MARK: DEPARTMENT ENDPOINTS
-// =============================================================================
-
-// Get all departments
-app.get("/api/departments", async (req, res) => {
+// Test database connections
+async function testConnections() {
   try {
-    const results = await executeQuery(`
-      SELECT id_department, uuid_department, name_department, created_at, updated_at, created_by, updated_by 
+    const sigpTest = await sigpWarehouseConnection.getConnection();
+    console.log("Successfully connected to SIGP Warehouse MySQL database");
+    sigpTest.release();
+  } catch (err) {
+    console.error("Error connecting to SIGP Warehouse MySQL database:", err);
+  }
+
+  try {
+    const hiTimeSheetTest = await dataHiTimesheetConnection.getConnection();
+    console.log("Successfully connected to Data Hi Timesheet MySQL database");
+    hiTimeSheetTest.release();
+  } catch (err) {
+    console.error("Error connecting to Data Hi Timesheet MySQL database:", err);
+  }
+}
+
+testConnections();
+
+// ================== MARK: DEPARTMENT ROUTES ==================
+
+// GET /departments - Lấy tất cả phòng ban
+app.get("/departments", async (req, res) => {
+  try {
+    const [rows] = await sigpWarehouseConnection.execute(`
+      SELECT uuid_department, name_department, created_at, updated_at 
       FROM tb_department 
       ORDER BY created_at DESC
     `);
-    res.json(results);
+    res.json({
+      success: true,
+      data: rows,
+    });
   } catch (error) {
     console.error("Error fetching departments:", error);
-    res.status(500).json({ error: "Failed to fetch departments" });
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
   }
 });
 
-// Create new department
-app.post("/api/departments", async (req, res) => {
+// GET /departments/:uuid - Lấy 1 phòng ban theo uuid
+app.get("/departments/:uuid", async (req, res) => {
+  try {
+    const { uuid } = req.params;
+    const [rows] = await sigpWarehouseConnection.execute(
+      `
+      SELECT uuid_department, name_department, created_at, updated_at 
+      FROM tb_department 
+      WHERE uuid_department = ?
+    `,
+      [uuid]
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Department not found",
+      });
+    }
+
+    res.json({
+      success: true,
+      data: rows[0],
+    });
+  } catch (error) {
+    console.error("Error fetching department:", error);
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
+  }
+});
+
+// POST /departments - Thêm phòng ban
+app.post("/departments", async (req, res) => {
   try {
     const { name_department } = req.body;
-    const uuid = require("crypto").randomUUID();
-    const query = `
-      INSERT INTO tb_department (uuid_department, name_department, created_by, updated_by) 
-      VALUES (?, ?, ?, ?)
-    `;
-    await executeQuery(query, [
-      uuid,
-      name_department,
-      req.body.created_by || 0,
-      req.body.updated_by || 0,
-    ]);
-    res.json({ message: "Department created successfully", uuid });
+
+    if (!name_department) {
+      return res.status(400).json({
+        success: false,
+        message: "name_department is required",
+      });
+    }
+
+    const [result] = await sigpWarehouseConnection.execute(
+      `
+      INSERT INTO tb_department (name_department, created_by) 
+      VALUES (?, ?)
+    `,
+      [name_department, 0]
+    );
+
+    // Lấy record vừa tạo
+    const [rows] = await sigpWarehouseConnection.execute(
+      `
+      SELECT uuid_department, name_department, created_at 
+      FROM tb_department 
+      WHERE id_department = ?
+    `,
+      [result.insertId]
+    );
+
+    res.status(201).json({
+      success: true,
+      message: "Department created successfully",
+      data: rows[0],
+    });
   } catch (error) {
     console.error("Error creating department:", error);
-    res.status(500).json({ error: "Failed to create department" });
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
   }
 });
 
-// Update department
-app.put("/api/departments/:uuid", async (req, res) => {
+// PUT /departments/:uuid - Cập nhật phòng ban
+app.put("/departments/:uuid", async (req, res) => {
   try {
     const { uuid } = req.params;
     const { name_department } = req.body;
-    const query =
-      "UPDATE tb_department SET name_department = ?, updated_by = ? WHERE uuid_department = ?";
-    await executeQuery(query, [
-      name_department,
-      req.body.updated_by || 0,
-      uuid,
-    ]);
-    res.json({ message: "Department updated successfully" });
+
+    if (!name_department) {
+      return res.status(400).json({
+        success: false,
+        message: "name_department is required",
+      });
+    }
+
+    const [result] = await sigpWarehouseConnection.execute(
+      `
+      UPDATE tb_department 
+      SET name_department = ?, updated_by = ? 
+      WHERE uuid_department = ?
+    `,
+      [name_department, 0, uuid]
+    );
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Department not found",
+      });
+    }
+
+    // Lấy record sau khi update
+    const [rows] = await sigpWarehouseConnection.execute(
+      `
+      SELECT uuid_department, name_department, created_at, updated_at 
+      FROM tb_department 
+      WHERE uuid_department = ?
+    `,
+      [uuid]
+    );
+
+    res.json({
+      success: true,
+      message: "Department updated successfully",
+      data: rows[0],
+    });
   } catch (error) {
     console.error("Error updating department:", error);
-    res.status(500).json({ error: "Failed to update department" });
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
   }
 });
 
-// Delete department
-app.delete("/api/departments/:uuid", async (req, res) => {
+// DELETE /departments/:uuid - Xóa phòng ban
+app.delete("/departments/:uuid", async (req, res) => {
   try {
     const { uuid } = req.params;
-    const query = "DELETE FROM tb_department WHERE uuid_department = ?";
-    await executeQuery(query, [uuid]);
-    res.json({ message: "Department deleted successfully" });
+
+    const [result] = await sigpWarehouseConnection.execute(
+      `
+      DELETE FROM tb_department WHERE uuid_department = ?
+    `,
+      [uuid]
+    );
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Department not found",
+      });
+    }
+
+    res.json({
+      success: true,
+      message: "Department deleted successfully",
+    });
   } catch (error) {
     console.error("Error deleting department:", error);
-    res.status(500).json({ error: "Failed to delete department" });
+
+    // Check for foreign key constraint
+    if (error.code === "ER_ROW_IS_REFERENCED_2") {
+      return res.status(400).json({
+        success: false,
+        message: "Cannot delete department. It is referenced by other records.",
+      });
+    }
+
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
   }
 });
 
-// =============================================================================
-// MARK:WAREHOUSE ENDPOINTS
-// =============================================================================
+// ================== MARK: WAREHOUSE ROUTES ==================
 
-// Get all warehouses
-app.get("/api/warehouses", async (req, res) => {
+// GET /warehouses - Lấy tất cả kho
+app.get("/warehouses", async (req, res) => {
   try {
-    const query = `
-      SELECT w.id_warehouse, w.uuid_warehouse, w.name_warehouse, w.id_department, w.created_at, w.updated_at, 
-             w.created_by, w.updated_by, d.name_department, d.uuid_department
-      FROM tb_warehouse w 
-      LEFT JOIN tb_department d ON w.id_department = d.id_department 
+    const [rows] = await sigpWarehouseConnection.execute(`
+      SELECT w.uuid_warehouse, w.uuid_department, w.name_warehouse, 
+             d.name_department, w.created_at, w.updated_at
+      FROM tb_warehouse w
+      JOIN tb_department d ON w.id_department = d.id_department
       ORDER BY w.created_at DESC
-    `;
-    const results = await executeQuery(query);
-    res.json(results);
+    `);
+    res.json({
+      success: true,
+      data: rows,
+    });
   } catch (error) {
     console.error("Error fetching warehouses:", error);
-    res.status(500).json({ error: "Failed to fetch warehouses" });
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
   }
 });
 
-// Create new warehouse
-app.post("/api/warehouses", async (req, res) => {
+// GET /warehouses/:uuid - Lấy 1 kho theo uuid
+app.get("/warehouses/:uuid", async (req, res) => {
   try {
-    const { name_warehouse, id_department } = req.body;
-    const uuid = require("crypto").randomUUID();
-    const query = `
-      INSERT INTO tb_warehouse (uuid_warehouse, name_warehouse, id_department, created_by, updated_by) 
-      VALUES (?, ?, ?, ?, ?)
-    `;
-    await executeQuery(query, [
-      uuid,
-      name_warehouse,
-      id_department,
-      req.body.created_by || 0,
-      req.body.updated_by || 0,
-    ]);
-    res.json({ message: "Warehouse created successfully", uuid });
+    const { uuid } = req.params;
+    const [rows] = await sigpWarehouseConnection.execute(
+      `
+      SELECT w.uuid_warehouse, w.uuid_department, w.name_warehouse, 
+             d.name_department, w.created_at, w.updated_at
+      FROM tb_warehouse w
+      JOIN tb_department d ON w.id_department = d.id_department
+      WHERE w.uuid_warehouse = ?
+    `,
+      [uuid]
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Warehouse not found",
+      });
+    }
+
+    res.json({
+      success: true,
+      data: rows[0],
+    });
+  } catch (error) {
+    console.error("Error fetching warehouse:", error);
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
+  }
+});
+
+// POST /warehouses - Thêm kho
+app.post("/warehouses", async (req, res) => {
+  try {
+    const { uuid_department, name_warehouse } = req.body;
+
+    if (!uuid_department || !name_warehouse) {
+      return res.status(400).json({
+        success: false,
+        message: "uuid_department and name_warehouse are required",
+      });
+    }
+
+    // Lấy id_department từ uuid_department
+    const [deptRows] = await sigpWarehouseConnection.execute(
+      `
+      SELECT id_department FROM tb_department WHERE uuid_department = ?
+    `,
+      [uuid_department]
+    );
+
+    if (deptRows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Department not found",
+      });
+    }
+
+    const id_department = deptRows[0].id_department;
+
+    const [result] = await sigpWarehouseConnection.execute(
+      `
+      INSERT INTO tb_warehouse (id_department, uuid_department, name_warehouse, created_by) 
+      VALUES (?, ?, ?, ?)
+    `,
+      [id_department, uuid_department, name_warehouse, 0]
+    );
+
+    // Lấy record vừa tạo
+    const [rows] = await sigpWarehouseConnection.execute(
+      `
+      SELECT w.uuid_warehouse, w.uuid_department, w.name_warehouse, 
+             d.name_department, w.created_at
+      FROM tb_warehouse w
+      JOIN tb_department d ON w.id_department = d.id_department
+      WHERE w.id_warehouse = ?
+    `,
+      [result.insertId]
+    );
+
+    res.status(201).json({
+      success: true,
+      message: "Warehouse created successfully",
+      data: rows[0],
+    });
   } catch (error) {
     console.error("Error creating warehouse:", error);
-    res.status(500).json({ error: "Failed to create warehouse" });
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
   }
 });
 
-// Update warehouse
-app.put("/api/warehouses/:uuid", async (req, res) => {
+// PUT /warehouses/:uuid - Cập nhật kho
+app.put("/warehouses/:uuid", async (req, res) => {
   try {
     const { uuid } = req.params;
-    const { name_warehouse, id_department } = req.body;
-    const query =
-      "UPDATE tb_warehouse SET name_warehouse = ?, id_department = ?, updated_by = ? WHERE uuid_warehouse = ?";
-    await executeQuery(query, [
-      name_warehouse,
-      id_department,
-      req.body.updated_by || 0,
-      uuid,
-    ]);
-    res.json({ message: "Warehouse updated successfully" });
+    const { uuid_department, name_warehouse } = req.body;
+
+    if (!uuid_department || !name_warehouse) {
+      return res.status(400).json({
+        success: false,
+        message: "uuid_department and name_warehouse are required",
+      });
+    }
+
+    // Lấy id_department từ uuid_department
+    const [deptRows] = await sigpWarehouseConnection.execute(
+      `
+      SELECT id_department FROM tb_department WHERE uuid_department = ?
+    `,
+      [uuid_department]
+    );
+
+    if (deptRows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Department not found",
+      });
+    }
+
+    const id_department = deptRows[0].id_department;
+
+    const [result] = await sigpWarehouseConnection.execute(
+      `
+      UPDATE tb_warehouse 
+      SET id_department = ?, uuid_department = ?, name_warehouse = ?, updated_by = ?
+      WHERE uuid_warehouse = ?
+    `,
+      [id_department, uuid_department, name_warehouse, 0, uuid]
+    );
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Warehouse not found",
+      });
+    }
+
+    // Lấy record sau khi update
+    const [rows] = await sigpWarehouseConnection.execute(
+      `
+      SELECT w.uuid_warehouse, w.uuid_department, w.name_warehouse, 
+             d.name_department, w.created_at, w.updated_at
+      FROM tb_warehouse w
+      JOIN tb_department d ON w.id_department = d.id_department
+      WHERE w.uuid_warehouse = ?
+    `,
+      [uuid]
+    );
+
+    res.json({
+      success: true,
+      message: "Warehouse updated successfully",
+      data: rows[0],
+    });
   } catch (error) {
     console.error("Error updating warehouse:", error);
-    res.status(500).json({ error: "Failed to update warehouse" });
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
   }
 });
 
-// Delete warehouse
-app.delete("/api/warehouses/:uuid", async (req, res) => {
+// DELETE /warehouses/:uuid - Xóa kho
+app.delete("/warehouses/:uuid", async (req, res) => {
   try {
     const { uuid } = req.params;
-    const query = "DELETE FROM tb_warehouse WHERE uuid_warehouse = ?";
-    await executeQuery(query, [uuid]);
-    res.json({ message: "Warehouse deleted successfully" });
+
+    const [result] = await sigpWarehouseConnection.execute(
+      `
+      DELETE FROM tb_warehouse WHERE uuid_warehouse = ?
+    `,
+      [uuid]
+    );
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Warehouse not found",
+      });
+    }
+
+    res.json({
+      success: true,
+      message: "Warehouse deleted successfully",
+    });
   } catch (error) {
     console.error("Error deleting warehouse:", error);
-    res.status(500).json({ error: "Failed to delete warehouse" });
+
+    if (error.code === "ER_ROW_IS_REFERENCED_2") {
+      return res.status(400).json({
+        success: false,
+        message: "Cannot delete warehouse. It is referenced by other records.",
+      });
+    }
+
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
   }
 });
 
-// =============================================================================
-// MARK:LOCATION ENDPOINTS
-// =============================================================================
+// ================== MARK: LOCATION ROUTES ==================
 
-// Get all locations
-app.get("/api/locations", async (req, res) => {
+// GET /locations - Lấy tất cả vị trí
+app.get("/locations", async (req, res) => {
   try {
-    const query = `
-      SELECT l.id_location, l.uuid_location, l.id_warehouse, l.shelf, l.tier, l.divider, l.created_at, l.updated_at,
-             l.created_by, l.updated_by, w.name_warehouse, w.uuid_warehouse,
-             d.name_department, d.uuid_department
-      FROM tb_location l 
-      LEFT JOIN tb_warehouse w ON l.id_warehouse = w.id_warehouse 
-      LEFT JOIN tb_department d ON w.id_department = d.id_department
+    const [rows] = await sigpWarehouseConnection.execute(`
+      SELECT l.uuid_location, l.uuid_warehouse, l.barcode_location, 
+             l.shelf, l.tier, l.divider, w.name_warehouse, d.name_department,
+             l.created_at, l.updated_at
+      FROM tb_location l
+      JOIN tb_warehouse w ON l.id_warehouse = w.id_warehouse
+      JOIN tb_department d ON w.id_department = d.id_department
       ORDER BY l.created_at DESC
-    `;
-    const results = await executeQuery(query);
-    res.json(results);
+    `);
+    res.json({
+      success: true,
+      data: rows,
+    });
   } catch (error) {
     console.error("Error fetching locations:", error);
-    res.status(500).json({ error: "Failed to fetch locations" });
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
   }
 });
 
-// Create new location
-app.post("/api/locations", async (req, res) => {
+// GET /locations/:uuid - Lấy 1 vị trí theo uuid
+app.get("/locations/:uuid", async (req, res) => {
   try {
-    const { id_warehouse, shelf, tier, divider } = req.body;
-    const uuid = require("crypto").randomUUID();
-    const query = `
-      INSERT INTO tb_location (uuid_location, id_warehouse, shelf, tier, divider, created_by, updated_by) 
+    const { uuid } = req.params;
+    const [rows] = await sigpWarehouseConnection.execute(
+      `
+      SELECT l.uuid_location, l.uuid_warehouse, l.barcode_location, 
+             l.shelf, l.tier, l.divider, w.name_warehouse, d.name_department,
+             l.created_at, l.updated_at
+      FROM tb_location l
+      JOIN tb_warehouse w ON l.id_warehouse = w.id_warehouse
+      JOIN tb_department d ON w.id_department = d.id_department
+      WHERE l.uuid_location = ?
+    `,
+      [uuid]
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Location not found",
+      });
+    }
+
+    res.json({
+      success: true,
+      data: rows[0],
+    });
+  } catch (error) {
+    console.error("Error fetching location:", error);
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
+  }
+});
+
+// POST /locations - Thêm vị trí
+app.post("/locations", async (req, res) => {
+  try {
+    const { uuid_warehouse, barcode_location, shelf, tier, divider } = req.body;
+
+    if (!uuid_warehouse || !shelf || !tier || !divider) {
+      return res.status(400).json({
+        success: false,
+        message: "uuid_warehouse, shelf, tier, and divider are required",
+      });
+    }
+
+    // Lấy id_warehouse từ uuid_warehouse
+    const [warehouseRows] = await sigpWarehouseConnection.execute(
+      `
+      SELECT id_warehouse FROM tb_warehouse WHERE uuid_warehouse = ?
+    `,
+      [uuid_warehouse]
+    );
+
+    if (warehouseRows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Warehouse not found",
+      });
+    }
+
+    const id_warehouse = warehouseRows[0].id_warehouse;
+
+    const [result] = await sigpWarehouseConnection.execute(
+      `
+      INSERT INTO tb_location (id_warehouse, uuid_warehouse, barcode_location, shelf, tier, divider, created_by) 
       VALUES (?, ?, ?, ?, ?, ?, ?)
-    `;
-    await executeQuery(query, [
-      uuid,
-      id_warehouse,
-      shelf,
-      tier,
-      divider,
-      req.body.created_by || 0,
-      req.body.updated_by || 0,
-    ]);
-    res.json({ message: "Location created successfully", uuid });
+    `,
+      [id_warehouse, uuid_warehouse, barcode_location, shelf, tier, divider, 0]
+    );
+
+    // Lấy record vừa tạo
+    const [rows] = await sigpWarehouseConnection.execute(
+      `
+      SELECT l.uuid_location, l.uuid_warehouse, l.barcode_location, 
+             l.shelf, l.tier, l.divider, w.name_warehouse, d.name_department,
+             l.created_at
+      FROM tb_location l
+      JOIN tb_warehouse w ON l.id_warehouse = w.id_warehouse
+      JOIN tb_department d ON w.id_department = d.id_department
+      WHERE l.id_location = ?
+    `,
+      [result.insertId]
+    );
+
+    res.status(201).json({
+      success: true,
+      message: "Location created successfully",
+      data: rows[0],
+    });
   } catch (error) {
     console.error("Error creating location:", error);
-    res.status(500).json({ error: "Failed to create location" });
+
+    if (error.code === "ER_DUP_ENTRY") {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Location with same shelf, tier, divider already exists in this warehouse",
+      });
+    }
+
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
   }
 });
 
-// Update location
-app.put("/api/locations/:uuid", async (req, res) => {
+// PUT /locations/:uuid - Cập nhật vị trí
+app.put("/locations/:uuid", async (req, res) => {
   try {
     const { uuid } = req.params;
-    const { id_warehouse, shelf, tier, divider } = req.body;
-    const query =
-      "UPDATE tb_location SET id_warehouse = ?, shelf = ?, tier = ?, divider = ?, updated_by = ? WHERE uuid_location = ?";
-    await executeQuery(query, [
-      id_warehouse,
-      shelf,
-      tier,
-      divider,
-      req.body.updated_by || 0,
-      uuid,
-    ]);
-    res.json({ message: "Location updated successfully" });
+    const { uuid_warehouse, barcode_location, shelf, tier, divider } = req.body;
+
+    if (!uuid_warehouse || !shelf || !tier || !divider) {
+      return res.status(400).json({
+        success: false,
+        message: "uuid_warehouse, shelf, tier, and divider are required",
+      });
+    }
+
+    // Lấy id_warehouse từ uuid_warehouse
+    const [warehouseRows] = await sigpWarehouseConnection.execute(
+      `
+      SELECT id_warehouse FROM tb_warehouse WHERE uuid_warehouse = ?
+    `,
+      [uuid_warehouse]
+    );
+
+    if (warehouseRows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Warehouse not found",
+      });
+    }
+
+    const id_warehouse = warehouseRows[0].id_warehouse;
+
+    const [result] = await sigpWarehouseConnection.execute(
+      `
+      UPDATE tb_location 
+      SET id_warehouse = ?, uuid_warehouse = ?, barcode_location = ?, 
+          shelf = ?, tier = ?, divider = ?, updated_by = ?
+      WHERE uuid_location = ?
+    `,
+      [
+        id_warehouse,
+        uuid_warehouse,
+        barcode_location,
+        shelf,
+        tier,
+        divider,
+        0,
+        uuid,
+      ]
+    );
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Location not found",
+      });
+    }
+
+    // Lấy record sau khi update
+    const [rows] = await sigpWarehouseConnection.execute(
+      `
+      SELECT l.uuid_location, l.uuid_warehouse, l.barcode_location, 
+             l.shelf, l.tier, l.divider, w.name_warehouse, d.name_department,
+             l.created_at, l.updated_at
+      FROM tb_location l
+      JOIN tb_warehouse w ON l.id_warehouse = w.id_warehouse
+      JOIN tb_department d ON w.id_department = d.id_department
+      WHERE l.uuid_location = ?
+    `,
+      [uuid]
+    );
+
+    res.json({
+      success: true,
+      message: "Location updated successfully",
+      data: rows[0],
+    });
   } catch (error) {
     console.error("Error updating location:", error);
-    res.status(500).json({ error: "Failed to update location" });
+
+    if (error.code === "ER_DUP_ENTRY") {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Location with same shelf, tier, divider already exists in this warehouse",
+      });
+    }
+
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
   }
 });
 
-// Delete location
-app.delete("/api/locations/:uuid", async (req, res) => {
+// DELETE /locations/:uuid - Xóa vị trí
+app.delete("/locations/:uuid", async (req, res) => {
   try {
     const { uuid } = req.params;
-    const query = "DELETE FROM tb_location WHERE uuid_location = ?";
-    await executeQuery(query, [uuid]);
-    res.json({ message: "Location deleted successfully" });
+
+    const [result] = await sigpWarehouseConnection.execute(
+      `
+      DELETE FROM tb_location WHERE uuid_location = ?
+    `,
+      [uuid]
+    );
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Location not found",
+      });
+    }
+
+    res.json({
+      success: true,
+      message: "Location deleted successfully",
+    });
   } catch (error) {
     console.error("Error deleting location:", error);
-    res.status(500).json({ error: "Failed to delete location" });
+
+    if (error.code === "ER_ROW_IS_REFERENCED_2") {
+      return res.status(400).json({
+        success: false,
+        message: "Cannot delete location. It is referenced by other records.",
+      });
+    }
+
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
   }
 });
 
-// =============================================================================
-// MARK:LOT ENDPOINTS
-// =============================================================================
+// ================== MARK: CHEMICAL ROUTES ==================
 
-// Get all lots
-app.get("/api/lots", async (req, res) => {
+// GET /chemicals - Lấy tất cả hóa chất
+app.get("/chemicals", async (req, res) => {
   try {
-    const results = await executeQuery(`
-      SELECT id_lot, uuid_lot, name_lot, barcode_lot, created_at, updated_at, created_by, updated_by 
-      FROM tb_lot 
-      ORDER BY created_at DESC
-    `);
-    res.json(results);
-  } catch (error) {
-    console.error("Error fetching lots:", error);
-    res.status(500).json({ error: "Failed to fetch lots" });
-  }
-});
-
-// Create new lot
-app.post("/api/lots", async (req, res) => {
-  try {
-    const { name_lot, barcode_lot } = req.body;
-    const uuid = require("crypto").randomUUID();
-    const query = `
-      INSERT INTO tb_lot (uuid_lot, name_lot, barcode_lot, created_by, updated_by) 
-      VALUES (?, ?, ?, ?, ?)
-    `;
-    await executeQuery(query, [
-      uuid,
-      name_lot,
-      barcode_lot,
-      req.body.created_by || 0,
-      req.body.updated_by || 0,
-    ]);
-    res.json({ message: "Lot created successfully", uuid });
-  } catch (error) {
-    console.error("Error creating lot:", error);
-    res.status(500).json({ error: "Failed to create lot" });
-  }
-});
-
-// Update lot
-app.put("/api/lots/:uuid", async (req, res) => {
-  try {
-    const { uuid } = req.params;
-    const { name_lot, barcode_lot } = req.body;
-    const query =
-      "UPDATE tb_lot SET name_lot = ?, barcode_lot = ?, updated_by = ? WHERE uuid_lot = ?";
-    await executeQuery(query, [
-      name_lot,
-      barcode_lot,
-      req.body.updated_by || 0,
-      uuid,
-    ]);
-    res.json({ message: "Lot updated successfully" });
-  } catch (error) {
-    console.error("Error updating lot:", error);
-    res.status(500).json({ error: "Failed to update lot" });
-  }
-});
-
-// Delete lot
-app.delete("/api/lots/:uuid", async (req, res) => {
-  try {
-    const { uuid } = req.params;
-    const query = "DELETE FROM tb_lot WHERE uuid_lot = ?";
-    await executeQuery(query, [uuid]);
-    res.json({ message: "Lot deleted successfully" });
-  } catch (error) {
-    console.error("Error deleting lot:", error);
-    res.status(500).json({ error: "Failed to delete lot" });
-  }
-});
-
-// =============================================================================
-// MARK: CHEMICAL ENDPOINTS
-// =============================================================================
-
-// Get all chemicals
-app.get("/api/chemicals", async (req, res) => {
-  try {
-    const results = await executeQuery(`
-      SELECT id_chemical, uuid_chemical, name_chemical, barcode_chemical, created_at, updated_at, created_by, updated_by 
+    const [rows] = await sigpWarehouseConnection.execute(`
+      SELECT uuid_chemical, name_chemical, barcode_chemical, hazard_warning, 
+             caution, properties, composition, protective_requirements, 
+             precaution_first_aid, preserve, manufacturer_name, 
+             manufacturer_address, manufacturer_phone, made_in, 
+             created_at, updated_at 
       FROM tb_chemical 
       ORDER BY created_at DESC
     `);
-    res.json(results);
-  } catch (error) {
-    console.error("Error fetching chemicals:", error);
-    res.status(500).json({ error: "Failed to fetch chemicals" });
-  }
-});
-
-// Create new chemical
-app.post("/api/chemicals", async (req, res) => {
-  try {
-    const { name_chemical, barcode_chemical } = req.body;
-    const uuid = require("crypto").randomUUID();
-    const query = `
-      INSERT INTO tb_chemical (uuid_chemical, name_chemical, barcode_chemical, created_by, updated_by) 
-      VALUES (?, ?, ?, ?, ?)
-    `;
-    await executeQuery(query, [
-      uuid,
-      name_chemical,
-      barcode_chemical,
-      req.body.created_by || 0,
-      req.body.updated_by || 0,
-    ]);
-    res.json({ message: "Chemical created successfully", uuid });
-  } catch (error) {
-    console.error("Error creating chemical:", error);
-    res.status(500).json({ error: "Failed to create chemical" });
-  }
-});
-
-// Update chemical
-app.put("/api/chemicals/:uuid", async (req, res) => {
-  try {
-    const { uuid } = req.params;
-    const { name_chemical, barcode_chemical } = req.body;
-    const query =
-      "UPDATE tb_chemical SET name_chemical = ?, barcode_chemical = ?, updated_by = ? WHERE uuid_chemical = ?";
-    await executeQuery(query, [
-      name_chemical,
-      barcode_chemical,
-      req.body.updated_by || 0,
-      uuid,
-    ]);
-    res.json({ message: "Chemical updated successfully" });
-  } catch (error) {
-    console.error("Error updating chemical:", error);
-    res.status(500).json({ error: "Failed to update chemical" });
-  }
-});
-
-// Delete chemical
-app.delete("/api/chemicals/:uuid", async (req, res) => {
-  try {
-    const { uuid } = req.params;
-    const query = "DELETE FROM tb_chemical WHERE uuid_chemical = ?";
-    await executeQuery(query, [uuid]);
-    res.json({ message: "Chemical deleted successfully" });
-  } catch (error) {
-    console.error("Error deleting chemical:", error);
-    res.status(500).json({ error: "Failed to delete chemical" });
-  }
-});
-
-// =============================================================================
-// MARK:DETAILS INFORMATION ENDPOINTS
-// =============================================================================
-
-// Get all details information
-app.get("/api/details-information", async (req, res) => {
-  try {
-    const results = await executeQuery(`
-      SELECT id_details_information, uuid_details_information, hazard_warning, caution, properties, composition, 
-             protective_requirements, precaution_first_aid, preserve, manufacturer_name, 
-             manufacturer_address, manufacturer_phone, made_in, created_at, updated_at, 
-             created_by, updated_by 
-      FROM tb_details_information 
-      ORDER BY created_at DESC
-    `);
-    res.json(results);
-  } catch (error) {
-    console.error("Error fetching details information:", error);
-    res.status(500).json({ error: "Failed to fetch details information" });
-  }
-});
-
-// Create new details information
-app.post("/api/details-information", async (req, res) => {
-  try {
-    const {
-      hazard_warning,
-      caution,
-      properties,
-      composition,
-      protective_requirements,
-      precaution_first_aid,
-      preserve,
-      manufacturer_name,
-      manufacturer_address,
-      manufacturer_phone,
-      made_in,
-    } = req.body;
-    const uuid = require("crypto").randomUUID();
-    const query = `
-      INSERT INTO tb_details_information (uuid_details_information, hazard_warning, caution, properties, composition, 
-      protective_requirements, precaution_first_aid, preserve, manufacturer_name, 
-      manufacturer_address, manufacturer_phone, made_in, created_by, updated_by) 
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `;
-    await executeQuery(query, [
-      uuid,
-      hazard_warning,
-      caution,
-      properties,
-      composition,
-      protective_requirements,
-      precaution_first_aid,
-      preserve,
-      manufacturer_name,
-      manufacturer_address,
-      manufacturer_phone,
-      made_in,
-      req.body.created_by || 0,
-      req.body.updated_by || 0,
-    ]);
-    res.json({ message: "Details information created successfully", uuid });
-  } catch (error) {
-    console.error("Error creating details information:", error);
-    res.status(500).json({ error: "Failed to create details information" });
-  }
-});
-
-// Update details information
-app.put("/api/details-information/:uuid", async (req, res) => {
-  try {
-    const { uuid } = req.params;
-    const {
-      hazard_warning,
-      caution,
-      properties,
-      composition,
-      protective_requirements,
-      precaution_first_aid,
-      preserve,
-      manufacturer_name,
-      manufacturer_address,
-      manufacturer_phone,
-      made_in,
-    } = req.body;
-
-    const query = `
-      UPDATE tb_details_information SET 
-      hazard_warning = ?, caution = ?, properties = ?, composition = ?, 
-      protective_requirements = ?, precaution_first_aid = ?, preserve = ?, 
-      manufacturer_name = ?, manufacturer_address = ?, manufacturer_phone = ?, 
-      made_in = ?, updated_by = ? 
-      WHERE uuid_details_information = ?
-    `;
-
-    await executeQuery(query, [
-      hazard_warning,
-      caution,
-      properties,
-      composition,
-      protective_requirements,
-      precaution_first_aid,
-      preserve,
-      manufacturer_name,
-      manufacturer_address,
-      manufacturer_phone,
-      made_in,
-      req.body.updated_by || 0,
-      uuid,
-    ]);
-
-    res.json({ message: "Details information updated successfully" });
-  } catch (error) {
-    console.error("Error updating details information:", error);
-    res.status(500).json({ error: "Failed to update details information" });
-  }
-});
-
-// Delete details information
-app.delete("/api/details-information/:uuid", async (req, res) => {
-  try {
-    const { uuid } = req.params;
-    const query =
-      "DELETE FROM tb_details_information WHERE uuid_details_information = ?";
-    await executeQuery(query, [uuid]);
-    res.json({ message: "Details information deleted successfully" });
-  } catch (error) {
-    console.error("Error deleting details information:", error);
-    res.status(500).json({ error: "Failed to delete details information" });
-  }
-});
-
-// =============================================================================
-// MARK: CHEMICAL LOT LOCATION ENDPOINTS
-// =============================================================================
-
-// Get all chemical lot locations
-app.get("/api/chemical-lot-locations", async (req, res) => {
-  try {
-    const query = `
-      SELECT cll.uuid_chemical_lot_location, cll.id_chemical, cll.id_lot, cll.id_location,
-             cll.quantity_chemical, cll.weight_chemical, 
-             cll.unit, cll.production_date, cll.expiration_date, cll.created_at, 
-             cll.updated_at, cll.created_by, cll.updated_by,
-             c.name_chemical, c.uuid_chemical, c.barcode_chemical,
-             l.name_lot, l.uuid_lot, l.barcode_lot,
-             loc.shelf, loc.tier, loc.divider, loc.uuid_location,
-             w.name_warehouse, w.uuid_warehouse,
-             d.name_department, d.uuid_department
-      FROM tb_chemical_lot_location cll
-      LEFT JOIN tb_chemical c ON cll.id_chemical = c.id_chemical
-      LEFT JOIN tb_lot l ON cll.id_lot = l.id_lot
-      LEFT JOIN tb_location loc ON cll.id_location = loc.id_location
-      LEFT JOIN tb_warehouse w ON loc.id_warehouse = w.id_warehouse
-      LEFT JOIN tb_department d ON w.id_department = d.id_department
-      ORDER BY cll.created_at DESC
-    `;
-    const results = await executeQuery(query);
-    res.json(results);
-  } catch (error) {
-    console.error("Error fetching chemical lot locations:", error);
-    res.status(500).json({ error: "Failed to fetch chemical lot locations" });
-  }
-});
-
-// Create new chemical lot location
-app.post("/api/chemical-lot-locations", async (req, res) => {
-  try {
-    const {
-      id_chemical,
-      id_lot,
-      id_location,
-      quantity_chemical,
-      weight_chemical,
-      unit,
-      production_date,
-      expiration_date,
-    } = req.body;
-    const uuid = require("crypto").randomUUID();
-    const query = `
-      INSERT INTO tb_chemical_lot_location (uuid_chemical_lot_location, id_chemical, id_lot, id_location, quantity_chemical, 
-      weight_chemical, unit, production_date, expiration_date, created_by, updated_by) 
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `;
-    await executeQuery(query, [
-      uuid,
-      id_chemical,
-      id_lot,
-      id_location,
-      quantity_chemical,
-      weight_chemical,
-      unit,
-      production_date,
-      expiration_date,
-      req.body.created_by || 0,
-      req.body.updated_by || 0,
-    ]);
-    res.json({ message: "Chemical lot location created successfully", uuid });
-  } catch (error) {
-    console.error("Error creating chemical lot location:", error);
-    res.status(500).json({ error: "Failed to create chemical lot location" });
-  }
-});
-
-// Update chemical lot location
-app.put("/api/chemical-lot-locations/:uuid", async (req, res) => {
-  try {
-    const { uuid } = req.params;
-    const {
-      id_chemical,
-      id_lot,
-      id_location,
-      quantity_chemical,
-      weight_chemical,
-      unit,
-      production_date,
-      expiration_date,
-    } = req.body;
-
-    const query = `
-      UPDATE tb_chemical_lot_location SET 
-      id_chemical = ?, id_lot = ?, id_location = ?, quantity_chemical = ?, 
-      weight_chemical = ?, unit = ?, production_date = ?, expiration_date = ?, 
-      updated_by = ? 
-      WHERE uuid_chemical_lot_location = ?
-    `;
-
-    await executeQuery(query, [
-      id_chemical,
-      id_lot,
-      id_location,
-      quantity_chemical,
-      weight_chemical,
-      unit,
-      production_date,
-      expiration_date,
-      req.body.updated_by || 0,
-      uuid,
-    ]);
-
-    res.json({ message: "Chemical lot location updated successfully" });
-  } catch (error) {
-    console.error("Error updating chemical lot location:", error);
-    res.status(500).json({ error: "Failed to update chemical lot location" });
-  }
-});
-
-// Delete chemical lot location
-app.delete("/api/chemical-lot-locations/:uuid", async (req, res) => {
-  try {
-    const { uuid } = req.params;
-    const query =
-      "DELETE FROM tb_chemical_lot_location WHERE uuid_chemical_lot_location = ?";
-    await executeQuery(query, [uuid]);
-    res.json({ message: "Chemical lot location deleted successfully" });
-  } catch (error) {
-    console.error("Error deleting chemical lot location:", error);
-    res.status(500).json({ error: "Failed to delete chemical lot location" });
-  }
-});
-
-// =============================================================================
-// MARK: MOVEMENT TICKET ENDPOINTS
-// =============================================================================
-
-// Get all movement tickets
-app.get("/api/movement-tickets", async (req, res) => {
-  try {
-    const query = `
-      SELECT mt.uuid_movement_ticket, mt.from_warehouse_id, mt.to_warehouse_id, 
-             mt.type, mt.status, mt.barcode_movement, 
-             mt.exported_by, mt.imported_by, mt.export_date, mt.import_date,
-             mt.created_at, mt.updated_at, mt.created_by, mt.updated_by,
-             fw.name_warehouse as from_warehouse_name, fw.uuid_warehouse as from_warehouse_uuid,
-             tw.name_warehouse as to_warehouse_name, tw.uuid_warehouse as to_warehouse_uuid
-      FROM tb_movement_ticket mt
-      LEFT JOIN tb_warehouse fw ON mt.from_warehouse_id = fw.id_warehouse
-      LEFT JOIN tb_warehouse tw ON mt.to_warehouse_id = tw.id_warehouse
-      ORDER BY mt.created_at DESC
-    `;
-    const results = await executeQuery(query);
-    res.json(results);
-  } catch (error) {
-    console.error("Error fetching movement tickets:", error);
-    res.status(500).json({ error: "Failed to fetch movement tickets" });
-  }
-});
-
-// Create new movement ticket
-app.post("/api/movement-tickets", async (req, res) => {
-  try {
-    const {
-      from_warehouse_id,
-      to_warehouse_id,
-      type,
-      status,
-      barcode_movement,
-      exported_by,
-      imported_by,
-      export_date,
-      import_date,
-    } = req.body;
-    const uuid = require("crypto").randomUUID();
-    const query = `
-      INSERT INTO tb_movement_ticket (uuid_movement_ticket, from_warehouse_id, to_warehouse_id, type, status, barcode_movement, 
-      exported_by, imported_by, export_date, import_date, created_by, updated_by) 
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `;
-    await executeQuery(query, [
-      uuid,
-      from_warehouse_id,
-      to_warehouse_id,
-      type,
-      status,
-      barcode_movement,
-      exported_by,
-      imported_by,
-      export_date,
-      import_date,
-      req.body.created_by || 0,
-      req.body.updated_by || 0,
-    ]);
-    res.json({ message: "Movement ticket created successfully", uuid });
-  } catch (error) {
-    console.error("Error creating movement ticket:", error);
-    res.status(500).json({ error: "Failed to create movement ticket" });
-  }
-});
-
-// Update movement ticket
-app.put("/api/movement-tickets/:uuid", async (req, res) => {
-  try {
-    const { uuid } = req.params;
-    const {
-      from_warehouse_id,
-      to_warehouse_id,
-      type,
-      status,
-      barcode_movement,
-      exported_by,
-      imported_by,
-      export_date,
-      import_date,
-    } = req.body;
-
-    const query = `
-      UPDATE tb_movement_ticket SET 
-      from_warehouse_id = ?, to_warehouse_id = ?, type = ?, status = ?, 
-      barcode_movement = ?, exported_by = ?, imported_by = ?, 
-      export_date = ?, import_date = ?, updated_by = ? 
-      WHERE uuid_movement_ticket = ?
-    `;
-
-    await executeQuery(query, [
-      from_warehouse_id,
-      to_warehouse_id,
-      type,
-      status,
-      barcode_movement,
-      exported_by,
-      imported_by,
-      export_date,
-      import_date,
-      req.body.updated_by || 0,
-      uuid,
-    ]);
-
-    res.json({ message: "Movement ticket updated successfully" });
-  } catch (error) {
-    console.error("Error updating movement ticket:", error);
-    res.status(500).json({ error: "Failed to update movement ticket" });
-  }
-});
-
-// Delete movement ticket
-app.delete("/api/movement-tickets/:uuid", async (req, res) => {
-  try {
-    const { uuid } = req.params;
-    const query =
-      "DELETE FROM tb_movement_ticket WHERE uuid_movement_ticket = ?";
-    await executeQuery(query, [uuid]);
-    res.json({ message: "Movement ticket deleted successfully" });
-  } catch (error) {
-    console.error("Error deleting movement ticket:", error);
-    res.status(500).json({ error: "Failed to delete movement ticket" });
-  }
-});
-
-// =============================================================================
-// MARK:REQUEST TICKET ENDPOINTS
-// =============================================================================
-
-// Get all request tickets
-app.get("/api/request-tickets", async (req, res) => {
-  try {
-    const results = await executeQuery(`
-      SELECT uuid_request_ticket, id_fastwork, request_date, request_status, 
-             request_type, request_notes, created_at, updated_at, created_by, updated_by 
-      FROM tb_request_ticket 
-      ORDER BY created_at DESC
-    `);
-    res.json(results);
-  } catch (error) {
-    console.error("Error fetching request tickets:", error);
-    res.status(500).json({ error: "Failed to fetch request tickets" });
-  }
-});
-
-// Create new request ticket
-app.post("/api/request-tickets", async (req, res) => {
-  try {
-    const {
-      id_fastwork,
-      request_date,
-      request_status,
-      request_type,
-      request_notes,
-    } = req.body;
-    const uuid = require("crypto").randomUUID();
-    const query = `
-      INSERT INTO tb_request_ticket (uuid_request_ticket, id_fastwork, request_date, request_status, 
-      request_type, request_notes, created_by, updated_by) 
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `;
-    await executeQuery(query, [
-      uuid,
-      id_fastwork,
-      request_date,
-      request_status,
-      request_type,
-      request_notes,
-      req.body.created_by || 0,
-      req.body.updated_by || 0,
-    ]);
-    res.json({ message: "Request ticket created successfully", uuid });
-  } catch (error) {
-    console.error("Error creating request ticket:", error);
-    res.status(500).json({ error: "Failed to create request ticket" });
-  }
-});
-
-// Update request ticket
-app.put("/api/request-tickets/:uuid", async (req, res) => {
-  try {
-    const { uuid } = req.params;
-    const {
-      id_fastwork,
-      request_date,
-      request_status,
-      request_type,
-      request_notes,
-    } = req.body;
-
-    const query = `
-      UPDATE tb_request_ticket SET 
-      id_fastwork = ?, request_date = ?, request_status = ?, 
-      request_type = ?, request_notes = ?, updated_by = ? 
-      WHERE uuid_request_ticket = ?
-    `;
-
-    await executeQuery(query, [
-      id_fastwork,
-      request_date,
-      request_status,
-      request_type,
-      request_notes,
-      req.body.updated_by || 0,
-      uuid,
-    ]);
-
-    res.json({ message: "Request ticket updated successfully" });
-  } catch (error) {
-    console.error("Error updating request ticket:", error);
-    res.status(500).json({ error: "Failed to update request ticket" });
-  }
-});
-
-// Delete request ticket
-app.delete("/api/request-tickets/:uuid", async (req, res) => {
-  try {
-    const { uuid } = req.params;
-    const query = "DELETE FROM tb_request_ticket WHERE uuid_request_ticket = ?";
-    await executeQuery(query, [uuid]);
-    res.json({ message: "Request ticket deleted successfully" });
-  } catch (error) {
-    console.error("Error deleting request ticket:", error);
-    res.status(500).json({ error: "Failed to delete request ticket" });
-  }
-});
-
-// =============================================================================
-// MARK: MOVEMENT DETAILS ENDPOINTS
-// =============================================================================
-
-// Get all movement details
-app.get("/api/movement-details", async (req, res) => {
-  try {
-    const query = `
-      SELECT md.id_movement_details, md.uuid_movement_details, md.id_movement_ticket, md.id_chemical_lot_location,
-             md.requested_quantity, md.actually_quantity, md.left_quantity, md.created_at, md.updated_at,
-             md.created_by, md.updated_by,
-             mt.uuid_movement_ticket, mt.type as movement_type, mt.status as movement_status,
-             cll.uuid_chemical_lot_location, c.name_chemical, l.name_lot, loc.shelf, loc.tier, loc.divider,
-             w.name_warehouse
-      FROM tb_movement_details md
-      LEFT JOIN tb_movement_ticket mt ON md.id_movement_ticket = mt.id_movement_ticket
-      LEFT JOIN tb_chemical_lot_location cll ON md.id_chemical_lot_location = cll.id_chemical_lot_location
-      LEFT JOIN tb_chemical c ON cll.id_chemical = c.id_chemical
-      LEFT JOIN tb_lot l ON cll.id_lot = l.id_lot
-      LEFT JOIN tb_location loc ON cll.id_location = loc.id_location
-      LEFT JOIN tb_warehouse w ON loc.id_warehouse = w.id_warehouse
-      ORDER BY md.created_at DESC
-    `;
-    const results = await executeQuery(query);
-    res.json(results);
-  } catch (error) {
-    console.error("Error fetching movement details:", error);
-    res.status(500).json({ error: "Failed to fetch movement details" });
-  }
-});
-
-// Create new movement detail
-app.post("/api/movement-details", async (req, res) => {
-  try {
-    const {
-      id_movement_ticket,
-      id_chemical_lot_location,
-      requested_quantity,
-      actually_quantity,
-      left_quantity,
-    } = req.body;
-    const uuid = require("crypto").randomUUID();
-    const query = `
-      INSERT INTO tb_movement_details (uuid_movement_details, id_movement_ticket, id_chemical_lot_location, 
-      requested_quantity, actually_quantity, left_quantity, created_by, updated_by) 
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `;
-    await executeQuery(query, [
-      uuid,
-      id_movement_ticket,
-      id_chemical_lot_location,
-      requested_quantity,
-      actually_quantity,
-      left_quantity,
-      req.body.created_by || 0,
-      req.body.updated_by || 0,
-    ]);
-    res.json({ message: "Movement detail created successfully", uuid });
-  } catch (error) {
-    console.error("Error creating movement detail:", error);
-    res.status(500).json({ error: "Failed to create movement detail" });
-  }
-});
-
-// Update movement detail
-app.put("/api/movement-details/:uuid", async (req, res) => {
-  try {
-    const { uuid } = req.params;
-    const {
-      id_movement_ticket,
-      id_chemical_lot_location,
-      requested_quantity,
-      actually_quantity,
-      left_quantity,
-    } = req.body;
-
-    const query = `
-      UPDATE tb_movement_details SET 
-      id_movement_ticket = ?, id_chemical_lot_location = ?, requested_quantity = ?, 
-      actually_quantity = ?, left_quantity = ?, updated_by = ? 
-      WHERE uuid_movement_details = ?
-    `;
-
-    await executeQuery(query, [
-      id_movement_ticket,
-      id_chemical_lot_location,
-      requested_quantity,
-      actually_quantity,
-      left_quantity,
-      req.body.updated_by || 0,
-      uuid,
-    ]);
-
-    res.json({ message: "Movement detail updated successfully" });
-  } catch (error) {
-    console.error("Error updating movement detail:", error);
-    res.status(500).json({ error: "Failed to update movement detail" });
-  }
-});
-
-// Delete movement detail
-app.delete("/api/movement-details/:uuid", async (req, res) => {
-  try {
-    const { uuid } = req.params;
-    const query =
-      "DELETE FROM tb_movement_details WHERE uuid_movement_details = ?";
-    await executeQuery(query, [uuid]);
-    res.json({ message: "Movement detail deleted successfully" });
-  } catch (error) {
-    console.error("Error deleting movement detail:", error);
-    res.status(500).json({ error: "Failed to delete movement detail" });
-  }
-});
-
-// =============================================================================
-// MARK: REQUEST DETAILS ENDPOINTS
-// =============================================================================
-
-// Get all request details
-app.get("/api/request-details", async (req, res) => {
-  try {
-    const query = `
-      SELECT rd.id_request_details, rd.uuid_request_details, rd.id_request_ticket, rd.id_chemical,
-             rd.requested_quantity, rd.requested_weight, rd.created_at, rd.updated_at,
-             rd.created_by, rd.updated_by,
-             rt.uuid_request_ticket, rt.id_fastwork, rt.request_status, rt.request_type,
-             c.uuid_chemical, c.name_chemical, c.barcode_chemical
-      FROM tb_request_details rd
-      LEFT JOIN tb_request_ticket rt ON rd.id_request_ticket = rt.id_request_ticket
-      LEFT JOIN tb_chemical c ON rd.id_chemical = c.id_chemical
-      ORDER BY rd.created_at DESC
-    `;
-    const results = await executeQuery(query);
-    res.json(results);
-  } catch (error) {
-    console.error("Error fetching request details:", error);
-    res.status(500).json({ error: "Failed to fetch request details" });
-  }
-});
-
-// Create new request detail
-app.post("/api/request-details", async (req, res) => {
-  try {
-    const {
-      id_request_ticket,
-      id_chemical,
-      requested_quantity,
-      requested_weight,
-    } = req.body;
-    const uuid = require("crypto").randomUUID();
-    const query = `
-      INSERT INTO tb_request_details (uuid_request_details, id_request_ticket, id_chemical, 
-      requested_quantity, requested_weight, created_by, updated_by) 
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `;
-    await executeQuery(query, [
-      uuid,
-      id_request_ticket,
-      id_chemical,
-      requested_quantity,
-      requested_weight,
-      req.body.created_by || 0,
-      req.body.updated_by || 0,
-    ]);
-    res.json({ message: "Request detail created successfully", uuid });
-  } catch (error) {
-    console.error("Error creating request detail:", error);
-    res.status(500).json({ error: "Failed to create request detail" });
-  }
-});
-
-// Update request detail
-app.put("/api/request-details/:uuid", async (req, res) => {
-  try {
-    const { uuid } = req.params;
-    const {
-      id_request_ticket,
-      id_chemical,
-      requested_quantity,
-      requested_weight,
-    } = req.body;
-
-    const query = `
-      UPDATE tb_request_details SET 
-      id_request_ticket = ?, id_chemical = ?, requested_quantity = ?, 
-      requested_weight = ?, updated_by = ? 
-      WHERE uuid_request_details = ?
-    `;
-
-    await executeQuery(query, [
-      id_request_ticket,
-      id_chemical,
-      requested_quantity,
-      requested_weight,
-      req.body.updated_by || 0,
-      uuid,
-    ]);
-
-    res.json({ message: "Request detail updated successfully" });
-  } catch (error) {
-    console.error("Error updating request detail:", error);
-    res.status(500).json({ error: "Failed to update request detail" });
-  }
-});
-
-// Delete request detail
-app.delete("/api/request-details/:uuid", async (req, res) => {
-  try {
-    const { uuid } = req.params;
-    const query =
-      "DELETE FROM tb_request_details WHERE uuid_request_details = ?";
-    await executeQuery(query, [uuid]);
-    res.json({ message: "Request detail deleted successfully" });
-  } catch (error) {
-    console.error("Error deleting request detail:", error);
-    res.status(500).json({ error: "Failed to delete request detail" });
-  }
-});
-
-// =============================================================================
-// MARK: LEFTOVER TICKET ENDPOINTS
-// =============================================================================
-
-// Get all leftover tickets
-app.get("/api/leftover-tickets", async (req, res) => {
-  try {
-    const query = `
-      SELECT lt.id_leftover_ticket, lt.uuid_leftover_ticket, lt.id_movement_ticket,
-             lt.barcode_leftover, lt.status, lt.unprocessed_quantity, lt.unprocessed_weight,
-             lt.created_date, lt.completed_date, lt.created_at, lt.updated_at,
-             lt.created_by, lt.updated_by,
-             mt.uuid_movement_ticket, mt.type as movement_type, mt.barcode_movement
-      FROM tb_leftover_ticket lt
-      LEFT JOIN tb_movement_ticket mt ON lt.id_movement_ticket = mt.id_movement_ticket
-      ORDER BY lt.created_at DESC
-    `;
-    const results = await executeQuery(query);
-    res.json(results);
-  } catch (error) {
-    console.error("Error fetching leftover tickets:", error);
-    res.status(500).json({ error: "Failed to fetch leftover tickets" });
-  }
-});
-
-// Create new leftover ticket
-app.post("/api/leftover-tickets", async (req, res) => {
-  try {
-    const {
-      id_movement_ticket,
-      barcode_leftover,
-      status,
-      unprocessed_quantity,
-      unprocessed_weight,
-      created_date,
-      completed_date,
-    } = req.body;
-    const uuid = require("crypto").randomUUID();
-    const query = `
-      INSERT INTO tb_leftover_ticket (uuid_leftover_ticket, id_movement_ticket, barcode_leftover, 
-      status, unprocessed_quantity, unprocessed_weight, created_date, completed_date, created_by, updated_by) 
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `;
-    await executeQuery(query, [
-      uuid,
-      id_movement_ticket,
-      barcode_leftover,
-      status,
-      unprocessed_quantity,
-      unprocessed_weight,
-      created_date,
-      completed_date,
-      req.body.created_by || 0,
-      req.body.updated_by || 0,
-    ]);
-    res.json({ message: "Leftover ticket created successfully", uuid });
-  } catch (error) {
-    console.error("Error creating leftover ticket:", error);
-    res.status(500).json({ error: "Failed to create leftover ticket" });
-  }
-});
-
-// Update leftover ticket
-app.put("/api/leftover-tickets/:uuid", async (req, res) => {
-  try {
-    const { uuid } = req.params;
-    const {
-      id_movement_ticket,
-      barcode_leftover,
-      status,
-      unprocessed_quantity,
-      unprocessed_weight,
-      created_date,
-      completed_date,
-    } = req.body;
-
-    const query = `
-      UPDATE tb_leftover_ticket SET 
-      id_movement_ticket = ?, barcode_leftover = ?, status = ?, 
-      unprocessed_quantity = ?, unprocessed_weight = ?, created_date = ?, 
-      completed_date = ?, updated_by = ? 
-      WHERE uuid_leftover_ticket = ?
-    `;
-
-    await executeQuery(query, [
-      id_movement_ticket,
-      barcode_leftover,
-      status,
-      unprocessed_quantity,
-      unprocessed_weight,
-      created_date,
-      completed_date,
-      req.body.updated_by || 0,
-      uuid,
-    ]);
-
-    res.json({ message: "Leftover ticket updated successfully" });
-  } catch (error) {
-    console.error("Error updating leftover ticket:", error);
-    res.status(500).json({ error: "Failed to update leftover ticket" });
-  }
-});
-
-// Delete leftover ticket
-app.delete("/api/leftover-tickets/:uuid", async (req, res) => {
-  try {
-    const { uuid } = req.params;
-    const query =
-      "DELETE FROM tb_leftover_ticket WHERE uuid_leftover_ticket = ?";
-    await executeQuery(query, [uuid]);
-    res.json({ message: "Leftover ticket deleted successfully" });
-  } catch (error) {
-    console.error("Error deleting leftover ticket:", error);
-    res.status(500).json({ error: "Failed to delete leftover ticket" });
-  }
-});
-
-// =============================================================================
-// MARK: LEFTOVER DETAILS ENDPOINTS
-// =============================================================================
-
-// Get all leftover details
-app.get("/api/leftover-details", async (req, res) => {
-  try {
-    const query = `
-      SELECT ld.id_leftover_details, ld.uuid_leftover_details, ld.id_leftover_ticket, ld.id_chemical_lot,
-             ld.leftover_quantity, ld.leftover_weight, ld.reason_leftover,
-             ld.actual_processed_quantity, ld.actual_processed_weight,
-             ld.created_at, ld.updated_at, ld.created_by, ld.updated_by,
-             lt.uuid_leftover_ticket, lt.barcode_leftover, lt.status as leftover_status
-      FROM tb_leftover_details ld
-      LEFT JOIN tb_leftover_ticket lt ON ld.id_leftover_ticket = lt.id_leftover_ticket
-      ORDER BY ld.created_at DESC
-    `;
-    const results = await executeQuery(query);
-    res.json(results);
-  } catch (error) {
-    console.error("Error fetching leftover details:", error);
-    res.status(500).json({ error: "Failed to fetch leftover details" });
-  }
-});
-
-// Create new leftover detail
-app.post("/api/leftover-details", async (req, res) => {
-  try {
-    const {
-      id_leftover_ticket,
-      id_chemical_lot,
-      leftover_quantity,
-      leftover_weight,
-      reason_leftover,
-      actual_processed_quantity,
-      actual_processed_weight,
-    } = req.body;
-    const uuid = require("crypto").randomUUID();
-    const query = `
-      INSERT INTO tb_leftover_details (uuid_leftover_details, id_leftover_ticket, id_chemical_lot, 
-      leftover_quantity, leftover_weight, reason_leftover, actual_processed_quantity, 
-      actual_processed_weight, created_by, updated_by) 
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `;
-    await executeQuery(query, [
-      uuid,
-      id_leftover_ticket,
-      id_chemical_lot,
-      leftover_quantity,
-      leftover_weight,
-      reason_leftover,
-      actual_processed_quantity,
-      actual_processed_weight,
-      req.body.created_by || 0,
-      req.body.updated_by || 0,
-    ]);
-    res.json({ message: "Leftover detail created successfully", uuid });
-  } catch (error) {
-    console.error("Error creating leftover detail:", error);
-    res.status(500).json({ error: "Failed to create leftover detail" });
-  }
-});
-
-// Update leftover detail
-app.put("/api/leftover-details/:uuid", async (req, res) => {
-  try {
-    const { uuid } = req.params;
-    const {
-      id_leftover_ticket,
-      id_chemical_lot,
-      leftover_quantity,
-      leftover_weight,
-      reason_leftover,
-      actual_processed_quantity,
-      actual_processed_weight,
-    } = req.body;
-
-    const query = `
-      UPDATE tb_leftover_details SET 
-      id_leftover_ticket = ?, id_chemical_lot = ?, leftover_quantity = ?, 
-      leftover_weight = ?, reason_leftover = ?, actual_processed_quantity = ?, 
-      actual_processed_weight = ?, updated_by = ? 
-      WHERE uuid_leftover_details = ?
-    `;
-
-    await executeQuery(query, [
-      id_leftover_ticket,
-      id_chemical_lot,
-      leftover_quantity,
-      leftover_weight,
-      reason_leftover,
-      actual_processed_quantity,
-      actual_processed_weight,
-      req.body.updated_by || 0,
-      uuid,
-    ]);
-
-    res.json({ message: "Leftover detail updated successfully" });
-  } catch (error) {
-    console.error("Error updating leftover detail:", error);
-    res.status(500).json({ error: "Failed to update leftover detail" });
-  }
-});
-
-// Delete leftover detail
-app.delete("/api/leftover-details/:uuid", async (req, res) => {
-  try {
-    const { uuid } = req.params;
-    const query =
-      "DELETE FROM tb_leftover_details WHERE uuid_leftover_details = ?";
-    await executeQuery(query, [uuid]);
-    res.json({ message: "Leftover detail deleted successfully" });
-  } catch (error) {
-    console.error("Error deleting leftover detail:", error);
-    res.status(500).json({ error: "Failed to delete leftover detail" });
-  }
-});
-
-// =============================================================================
-// MARK: CHEMICAL DETAILS INFORMATION ENDPOINTS
-// =============================================================================
-
-// Get all chemical details information relationships
-app.get("/api/chemical-details-information", async (req, res) => {
-  try {
-    const query = `
-      SELECT cdi.id_chemical, cdi.id_details_information, cdi.created_at, cdi.updated_at,
-             cdi.created_by, cdi.updated_by,
-             c.uuid_chemical, c.name_chemical, c.barcode_chemical,
-             di.uuid_details_information, di.hazard_warning, di.caution, di.properties,
-             di.composition, di.protective_requirements, di.precaution_first_aid,
-             di.preserve, di.manufacturer_name, di.manufacturer_address,
-             di.manufacturer_phone, di.made_in
-      FROM tb_chemical_details_information cdi
-      LEFT JOIN tb_chemical c ON cdi.id_chemical = c.id_chemical
-      LEFT JOIN tb_details_information di ON cdi.id_details_information = di.id_details_information
-      ORDER BY cdi.created_at DESC
-    `;
-    const results = await executeQuery(query);
-    res.json(results);
-  } catch (error) {
-    console.error("Error fetching chemical details information:", error);
-    res
-      .status(500)
-      .json({ error: "Failed to fetch chemical details information" });
-  }
-});
-
-// Create new chemical details information relationship
-app.post("/api/chemical-details-information", async (req, res) => {
-  try {
-    const { id_chemical, id_details_information } = req.body;
-    const query = `
-      INSERT INTO tb_chemical_details_information (id_chemical, id_details_information, created_by, updated_by) 
-      VALUES (?, ?, ?, ?)
-    `;
-    await executeQuery(query, [
-      id_chemical,
-      id_details_information,
-      req.body.created_by || 0,
-      req.body.updated_by || 0,
-    ]);
     res.json({
-      message: "Chemical details information relationship created successfully",
+      success: true,
+      data: rows,
     });
   } catch (error) {
-    console.error("Error creating chemical details information:", error);
-    res
-      .status(500)
-      .json({ error: "Failed to create chemical details information" });
+    console.error("Error fetching chemicals:", error);
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
   }
 });
 
-// Delete chemical details information relationship
-app.delete(
-  "/api/chemical-details-information/:id_chemical/:id_details_information",
-  async (req, res) => {
-    try {
-      const { id_chemical, id_details_information } = req.params;
-      const query =
-        "DELETE FROM tb_chemical_details_information WHERE id_chemical = ? AND id_details_information = ?";
-      await executeQuery(query, [id_chemical, id_details_information]);
-      res.json({
-        message:
-          "Chemical details information relationship deleted successfully",
-      });
-    } catch (error) {
-      console.error("Error deleting chemical details information:", error);
-      res
-        .status(500)
-        .json({ error: "Failed to delete chemical details information" });
-    }
-  }
-);
+// GET /chemicals/:uuid - Lấy 1 hóa chất theo uuid
+app.get("/chemicals/:uuid", async (req, res) => {
+  try {
+    const { uuid } = req.params;
+    const [rows] = await sigpWarehouseConnection.execute(
+      `
+      SELECT uuid_chemical, name_chemical, barcode_chemical, hazard_warning, 
+             caution, properties, composition, protective_requirements, 
+             precaution_first_aid, preserve, manufacturer_name, 
+             manufacturer_address, manufacturer_phone, made_in, 
+             created_at, updated_at 
+      FROM tb_chemical 
+      WHERE uuid_chemical = ?
+    `,
+      [uuid]
+    );
 
-app.listen(process.env.PORT, () => {
-  console.log(`Server is running on port ${process.env.PORT}`);
+    if (rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Chemical not found",
+      });
+    }
+
+    res.json({
+      success: true,
+      data: rows[0],
+    });
+  } catch (error) {
+    console.error("Error fetching chemical:", error);
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
+  }
+});
+
+// POST /chemicals - Thêm hóa chất
+app.post("/chemicals", async (req, res) => {
+  try {
+    const {
+      name_chemical,
+      barcode_chemical,
+      hazard_warning,
+      caution,
+      properties,
+      composition,
+      protective_requirements,
+      precaution_first_aid,
+      preserve,
+      manufacturer_name,
+      manufacturer_address,
+      manufacturer_phone,
+      made_in,
+    } = req.body;
+
+    if (!name_chemical) {
+      return res.status(400).json({
+        success: false,
+        message: "name_chemical is required",
+      });
+    }
+
+    const [result] = await sigpWarehouseConnection.execute(
+      `
+      INSERT INTO tb_chemical (
+        name_chemical, barcode_chemical, hazard_warning, caution, 
+        properties, composition, protective_requirements, precaution_first_aid, 
+        preserve, manufacturer_name, manufacturer_address, manufacturer_phone, 
+        made_in, created_by
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `,
+      [
+        name_chemical,
+        barcode_chemical,
+        hazard_warning,
+        caution,
+        properties,
+        composition,
+        protective_requirements,
+        precaution_first_aid,
+        preserve,
+        manufacturer_name,
+        manufacturer_address,
+        manufacturer_phone,
+        made_in,
+        0,
+      ]
+    );
+
+    // Lấy record vừa tạo
+    const [rows] = await sigpWarehouseConnection.execute(
+      `
+      SELECT uuid_chemical, name_chemical, barcode_chemical, hazard_warning, 
+             caution, properties, composition, protective_requirements, 
+             precaution_first_aid, preserve, manufacturer_name, 
+             manufacturer_address, manufacturer_phone, made_in, created_at
+      FROM tb_chemical 
+      WHERE id_chemical = ?
+    `,
+      [result.insertId]
+    );
+
+    res.status(201).json({
+      success: true,
+      message: "Chemical created successfully",
+      data: rows[0],
+    });
+  } catch (error) {
+    console.error("Error creating chemical:", error);
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
+  }
+});
+
+// PUT /chemicals/:uuid - Cập nhật hóa chất
+app.put("/chemicals/:uuid", async (req, res) => {
+  try {
+    const { uuid } = req.params;
+    const {
+      name_chemical,
+      barcode_chemical,
+      hazard_warning,
+      caution,
+      properties,
+      composition,
+      protective_requirements,
+      precaution_first_aid,
+      preserve,
+      manufacturer_name,
+      manufacturer_address,
+      manufacturer_phone,
+      made_in,
+    } = req.body;
+
+    if (!name_chemical) {
+      return res.status(400).json({
+        success: false,
+        message: "name_chemical is required",
+      });
+    }
+
+    const [result] = await sigpWarehouseConnection.execute(
+      `
+      UPDATE tb_chemical 
+      SET name_chemical = ?, barcode_chemical = ?, hazard_warning = ?, 
+          caution = ?, properties = ?, composition = ?, 
+          protective_requirements = ?, precaution_first_aid = ?, 
+          preserve = ?, manufacturer_name = ?, manufacturer_address = ?, 
+          manufacturer_phone = ?, made_in = ?, updated_by = ?
+      WHERE uuid_chemical = ?
+    `,
+      [
+        name_chemical,
+        barcode_chemical,
+        hazard_warning,
+        caution,
+        properties,
+        composition,
+        protective_requirements,
+        precaution_first_aid,
+        preserve,
+        manufacturer_name,
+        manufacturer_address,
+        manufacturer_phone,
+        made_in,
+        0,
+        uuid,
+      ]
+    );
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Chemical not found",
+      });
+    }
+
+    // Lấy record sau khi update
+    const [rows] = await sigpWarehouseConnection.execute(
+      `
+      SELECT uuid_chemical, name_chemical, barcode_chemical, hazard_warning, 
+             caution, properties, composition, protective_requirements, 
+             precaution_first_aid, preserve, manufacturer_name, 
+             manufacturer_address, manufacturer_phone, made_in, 
+             created_at, updated_at 
+      FROM tb_chemical 
+      WHERE uuid_chemical = ?
+    `,
+      [uuid]
+    );
+
+    res.json({
+      success: true,
+      message: "Chemical updated successfully",
+      data: rows[0],
+    });
+  } catch (error) {
+    console.error("Error updating chemical:", error);
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
+  }
+});
+
+// DELETE /chemicals/:uuid - Xóa hóa chất
+app.delete("/chemicals/:uuid", async (req, res) => {
+  try {
+    const { uuid } = req.params;
+
+    const [result] = await sigpWarehouseConnection.execute(
+      `
+      DELETE FROM tb_chemical WHERE uuid_chemical = ?
+    `,
+      [uuid]
+    );
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Chemical not found",
+      });
+    }
+
+    res.json({
+      success: true,
+      message: "Chemical deleted successfully",
+    });
+  } catch (error) {
+    console.error("Error deleting chemical:", error);
+
+    if (error.code === "ER_ROW_IS_REFERENCED_2") {
+      return res.status(400).json({
+        success: false,
+        message: "Cannot delete chemical. It is referenced by other records.",
+      });
+    }
+
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
+  }
+});
+
+// ================== MARK: EXIM TICKET ROUTES ==================
+
+// GET /exim-tickets - Lấy tất cả phiếu xuất nhập
+app.get("/exim-tickets", async (req, res) => {
+  try {
+    const [rows] = await sigpWarehouseConnection.execute(`
+      SELECT et.uuid_exim_ticket, et.from_warehouse_uuid, et.to_warehouse_uuid, 
+             et.type, et.status, et.barcode_exim, et.exported_by, et.imported_by,
+             et.export_date, et.import_date, et.note,
+             wf.name_warehouse as from_warehouse_name, 
+             wt.name_warehouse as to_warehouse_name,
+             et.created_at, et.updated_at
+      FROM tb_exim_ticket et
+      LEFT JOIN tb_warehouse wf ON et.from_warehouse_id = wf.id_warehouse
+      LEFT JOIN tb_warehouse wt ON et.to_warehouse_id = wt.id_warehouse
+      ORDER BY et.created_at DESC
+    `);
+    res.json({
+      success: true,
+      data: rows,
+    });
+  } catch (error) {
+    console.error("Error fetching exim tickets:", error);
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
+  }
+});
+
+// GET /exim-tickets/:uuid - Lấy 1 phiếu xuất nhập theo uuid
+app.get("/exim-tickets/:uuid", async (req, res) => {
+  try {
+    const { uuid } = req.params;
+    const [rows] = await sigpWarehouseConnection.execute(
+      `
+      SELECT et.uuid_exim_ticket, et.from_warehouse_uuid, et.to_warehouse_uuid, 
+             et.type, et.status, et.barcode_exim, et.exported_by, et.imported_by,
+             et.export_date, et.import_date, et.note,
+             wf.name_warehouse as from_warehouse_name, 
+             wt.name_warehouse as to_warehouse_name,
+             et.created_at, et.updated_at
+      FROM tb_exim_ticket et
+      LEFT JOIN tb_warehouse wf ON et.from_warehouse_id = wf.id_warehouse
+      LEFT JOIN tb_warehouse wt ON et.to_warehouse_id = wt.id_warehouse
+      WHERE et.uuid_exim_ticket = ?
+    `,
+      [uuid]
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Exim ticket not found",
+      });
+    }
+
+    res.json({
+      success: true,
+      data: rows[0],
+    });
+  } catch (error) {
+    console.error("Error fetching exim ticket:", error);
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
+  }
+});
+
+// POST /exim-tickets - Thêm phiếu xuất nhập
+app.post("/exim-tickets", async (req, res) => {
+  try {
+    const {
+      from_warehouse_uuid,
+      to_warehouse_uuid,
+      type,
+      status,
+      barcode_exim,
+      exported_by,
+      imported_by,
+      export_date,
+      import_date,
+      note,
+    } = req.body;
+
+    if (!type || !["import", "export"].includes(type)) {
+      return res.status(400).json({
+        success: false,
+        message: 'type is required and must be either "import" or "export"',
+      });
+    }
+
+    // Validation logic based on ticket type
+    if (type === "import") {
+      if (!to_warehouse_uuid || to_warehouse_uuid.trim() === "") {
+        return res.status(400).json({
+          success: false,
+          message: "to_warehouse_uuid is required for import tickets",
+        });
+      }
+    } else if (type === "export") {
+      if (!from_warehouse_uuid || from_warehouse_uuid.trim() === "") {
+        return res.status(400).json({
+          success: false,
+          message: "from_warehouse_uuid is required for export tickets",
+        });
+      }
+    }
+
+    // Lấy warehouse IDs
+    let from_warehouse_id = null,
+      to_warehouse_id = null;
+
+    if (from_warehouse_uuid) {
+      const [fromRows] = await sigpWarehouseConnection.execute(
+        `
+        SELECT id_warehouse FROM tb_warehouse WHERE uuid_warehouse = ?
+      `,
+        [from_warehouse_uuid]
+      );
+
+      if (fromRows.length > 0) {
+        from_warehouse_id = fromRows[0].id_warehouse;
+      }
+    }
+
+    if (to_warehouse_uuid) {
+      const [toRows] = await sigpWarehouseConnection.execute(
+        `
+        SELECT id_warehouse FROM tb_warehouse WHERE uuid_warehouse = ?
+      `,
+        [to_warehouse_uuid]
+      );
+
+      if (toRows.length > 0) {
+        to_warehouse_id = toRows[0].id_warehouse;
+      }
+    }
+
+    const [result] = await sigpWarehouseConnection.execute(
+      `
+      INSERT INTO tb_exim_ticket (
+        from_warehouse_id, from_warehouse_uuid, to_warehouse_id, to_warehouse_uuid,
+        type, status, barcode_exim, exported_by, imported_by, 
+        export_date, import_date, note, created_by
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `,
+      [
+        from_warehouse_id || null,
+        from_warehouse_uuid || null,
+        to_warehouse_id || null,
+        to_warehouse_uuid || null,
+        type,
+        status || "pending",
+        barcode_exim,
+        exported_by || null,
+        imported_by || null,
+        export_date || null,
+        import_date || null,
+        note || null,
+        0,
+      ]
+    );
+
+    // Lấy record vừa tạo
+    const [rows] = await sigpWarehouseConnection.execute(
+      `
+      SELECT et.uuid_exim_ticket, et.from_warehouse_uuid, et.to_warehouse_uuid, 
+             et.type, et.status, et.barcode_exim, et.exported_by, et.imported_by,
+             et.export_date, et.import_date, et.note,
+             wf.name_warehouse as from_warehouse_name, 
+             wt.name_warehouse as to_warehouse_name, et.created_at
+      FROM tb_exim_ticket et
+      LEFT JOIN tb_warehouse wf ON et.from_warehouse_id = wf.id_warehouse
+      LEFT JOIN tb_warehouse wt ON et.to_warehouse_id = wt.id_warehouse
+      WHERE et.id_exim_ticket = ?
+    `,
+      [result.insertId]
+    );
+
+    res.status(201).json({
+      success: true,
+      message: "Exim ticket created successfully",
+      data: rows[0],
+    });
+  } catch (error) {
+    console.error("Error creating exim ticket:", error);
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
+  }
+});
+
+// PUT /exim-tickets/:uuid - Cập nhật phiếu xuất nhập
+app.put("/exim-tickets/:uuid", async (req, res) => {
+  try {
+    const { uuid } = req.params;
+    const {
+      from_warehouse_uuid,
+      to_warehouse_uuid,
+      type,
+      status,
+      barcode_exim,
+      exported_by,
+      imported_by,
+      export_date,
+      import_date,
+      note,
+    } = req.body;
+
+    if (type && !["import", "export"].includes(type)) {
+      return res.status(400).json({
+        success: false,
+        message: 'type must be either "import" or "export"',
+      });
+    }
+
+    if (
+      status &&
+      !["pending", "in_transit", "completed", "cancelled"].includes(status)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "status must be one of: pending, in_transit, completed, cancelled",
+      });
+    }
+
+    // Lấy warehouse IDs nếu có
+    let from_warehouse_id = null,
+      to_warehouse_id = null;
+
+    if (from_warehouse_uuid) {
+      const [fromRows] = await sigpWarehouseConnection.execute(
+        `
+        SELECT id_warehouse FROM tb_warehouse WHERE uuid_warehouse = ?
+      `,
+        [from_warehouse_uuid]
+      );
+
+      if (fromRows.length > 0) {
+        from_warehouse_id = fromRows[0].id_warehouse;
+      }
+    }
+
+    if (to_warehouse_uuid) {
+      const [toRows] = await sigpWarehouseConnection.execute(
+        `
+        SELECT id_warehouse FROM tb_warehouse WHERE uuid_warehouse = ?
+      `,
+        [to_warehouse_uuid]
+      );
+
+      if (toRows.length > 0) {
+        to_warehouse_id = toRows[0].id_warehouse;
+      }
+    }
+
+    const [result] = await sigpWarehouseConnection.execute(
+      `
+      UPDATE tb_exim_ticket 
+      SET from_warehouse_id = ?, from_warehouse_uuid = ?, to_warehouse_id = ?, 
+          to_warehouse_uuid = ?, type = ?, status = ?, barcode_exim = ?, 
+          exported_by = ?, imported_by = ?, export_date = ?, import_date = ?, 
+          note = ?, updated_by = ?
+      WHERE uuid_exim_ticket = ?
+    `,
+      [
+        from_warehouse_id,
+        from_warehouse_uuid,
+        to_warehouse_id,
+        to_warehouse_uuid,
+        type,
+        status,
+        barcode_exim,
+        exported_by,
+        imported_by,
+        export_date,
+        import_date,
+        note,
+        0,
+        uuid,
+      ]
+    );
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Exim ticket not found",
+      });
+    }
+
+    // Lấy record sau khi update
+    const [rows] = await sigpWarehouseConnection.execute(
+      `
+      SELECT et.uuid_exim_ticket, et.from_warehouse_uuid, et.to_warehouse_uuid, 
+             et.type, et.status, et.barcode_exim, et.exported_by, et.imported_by,
+             et.export_date, et.import_date, et.note,
+             wf.name_warehouse as from_warehouse_name, 
+             wt.name_warehouse as to_warehouse_name,
+             et.created_at, et.updated_at
+      FROM tb_exim_ticket et
+      LEFT JOIN tb_warehouse wf ON et.from_warehouse_id = wf.id_warehouse
+      LEFT JOIN tb_warehouse wt ON et.to_warehouse_id = wt.id_warehouse
+      WHERE et.uuid_exim_ticket = ?
+    `,
+      [uuid]
+    );
+
+    res.json({
+      success: true,
+      message: "Exim ticket updated successfully",
+      data: rows[0],
+    });
+  } catch (error) {
+    console.error("Error updating exim ticket:", error);
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
+  }
+});
+
+// DELETE /exim-tickets/:uuid - Xóa phiếu xuất nhập
+app.delete("/exim-tickets/:uuid", async (req, res) => {
+  try {
+    const { uuid } = req.params;
+
+    const [result] = await sigpWarehouseConnection.execute(
+      `
+      DELETE FROM tb_exim_ticket WHERE uuid_exim_ticket = ?
+    `,
+      [uuid]
+    );
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Exim ticket not found",
+      });
+    }
+
+    res.json({
+      success: true,
+      message: "Exim ticket deleted successfully",
+    });
+  } catch (error) {
+    console.error("Error deleting exim ticket:", error);
+
+    if (error.code === "ER_ROW_IS_REFERENCED_2") {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Cannot delete exim ticket. It is referenced by other records.",
+      });
+    }
+
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
+  }
+});
+
+// ================== MARK: EXIM DETAILS ROUTES ==================
+
+// GET /exim-details - Lấy tất cả chi tiết phiếu xuất nhập
+app.get("/exim-details", async (req, res) => {
+  try {
+    const [rows] = await sigpWarehouseConnection.execute(`
+      SELECT ed.uuid_exim_details, ed.uuid_exim_ticket, ed.uuid_chemical,
+             ed.requested_quantity, ed.actually_quantity, ed.left_quantity,
+             et.barcode_exim, et.type as ticket_type, et.status as ticket_status,
+             c.name_chemical, c.barcode_chemical,
+             ed.created_at, ed.updated_at
+      FROM tb_exim_details ed
+      JOIN tb_exim_ticket et ON ed.id_exim_ticket = et.id_exim_ticket
+      JOIN tb_chemical c ON ed.id_chemical = c.id_chemical
+      ORDER BY ed.created_at DESC
+    `);
+    res.json({
+      success: true,
+      data: rows,
+    });
+  } catch (error) {
+    console.error("Error fetching exim details:", error);
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
+  }
+});
+
+// GET /exim-details/:uuid - Lấy 1 chi tiết phiếu xuất nhập theo uuid
+app.get("/exim-details/:uuid", async (req, res) => {
+  try {
+    const { uuid } = req.params;
+    const [rows] = await sigpWarehouseConnection.execute(
+      `
+      SELECT ed.uuid_exim_details, ed.uuid_exim_ticket, ed.uuid_chemical,
+             ed.requested_quantity, ed.actually_quantity, ed.left_quantity,
+             et.barcode_exim, et.type as ticket_type, et.status as ticket_status,
+             c.name_chemical, c.barcode_chemical,
+             ed.created_at, ed.updated_at
+      FROM tb_exim_details ed
+      JOIN tb_exim_ticket et ON ed.id_exim_ticket = et.id_exim_ticket
+      JOIN tb_chemical c ON ed.id_chemical = c.id_chemical
+      WHERE ed.uuid_exim_details = ?
+    `,
+      [uuid]
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Exim details not found",
+      });
+    }
+
+    res.json({
+      success: true,
+      data: rows[0],
+    });
+  } catch (error) {
+    console.error("Error fetching exim details:", error);
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
+  }
+});
+
+// POST /exim-details - Thêm chi tiết phiếu xuất nhập
+app.post("/exim-details", async (req, res) => {
+  try {
+    const {
+      uuid_exim_ticket,
+      uuid_chemical,
+      requested_quantity,
+      actually_quantity,
+      left_quantity,
+    } = req.body;
+
+    if (!uuid_exim_ticket || !uuid_chemical) {
+      return res.status(400).json({
+        success: false,
+        message: "uuid_exim_ticket and uuid_chemical are required",
+      });
+    }
+
+    // Lấy exim ticket ID
+    const [ticketRows] = await sigpWarehouseConnection.execute(
+      `
+      SELECT id_exim_ticket FROM tb_exim_ticket WHERE uuid_exim_ticket = ?
+    `,
+      [uuid_exim_ticket]
+    );
+
+    if (ticketRows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Exim ticket not found",
+      });
+    }
+
+    // Lấy chemical ID
+    const [chemicalRows] = await sigpWarehouseConnection.execute(
+      `
+      SELECT id_chemical FROM tb_chemical WHERE uuid_chemical = ?
+    `,
+      [uuid_chemical]
+    );
+
+    if (chemicalRows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Chemical not found",
+      });
+    }
+
+    const id_exim_ticket = ticketRows[0].id_exim_ticket;
+    const id_chemical = chemicalRows[0].id_chemical;
+
+    const [result] = await sigpWarehouseConnection.execute(
+      `
+      INSERT INTO tb_exim_details (
+        id_exim_ticket, uuid_exim_ticket, id_chemical, uuid_chemical,
+        requested_quantity, actually_quantity, left_quantity, created_by
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `,
+      [
+        id_exim_ticket,
+        uuid_exim_ticket,
+        id_chemical,
+        uuid_chemical,
+        requested_quantity,
+        actually_quantity,
+        left_quantity,
+        0,
+      ]
+    );
+
+    // Lấy record vừa tạo
+    const [rows] = await sigpWarehouseConnection.execute(
+      `
+      SELECT ed.uuid_exim_details, ed.uuid_exim_ticket, ed.uuid_chemical,
+             ed.requested_quantity, ed.actually_quantity, ed.left_quantity,
+             et.barcode_exim, et.type as ticket_type, et.status as ticket_status,
+             c.name_chemical, c.barcode_chemical, ed.created_at
+      FROM tb_exim_details ed
+      JOIN tb_exim_ticket et ON ed.id_exim_ticket = et.id_exim_ticket
+      JOIN tb_chemical c ON ed.id_chemical = c.id_chemical
+      WHERE ed.id_exim_details = ?
+    `,
+      [result.insertId]
+    );
+
+    res.status(201).json({
+      success: true,
+      message: "Exim details created successfully",
+      data: rows[0],
+    });
+  } catch (error) {
+    console.error("Error creating exim details:", error);
+
+    if (error.code === "ER_DUP_ENTRY") {
+      return res.status(400).json({
+        success: false,
+        message: "Exim details for this ticket and chemical already exists",
+      });
+    }
+
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
+  }
+});
+
+// PUT /exim-details/:uuid - Cập nhật chi tiết phiếu xuất nhập
+app.put("/exim-details/:uuid", async (req, res) => {
+  try {
+    const { uuid } = req.params;
+    const {
+      uuid_exim_ticket,
+      uuid_chemical,
+      requested_quantity,
+      actually_quantity,
+      left_quantity,
+    } = req.body;
+
+    if (!uuid_exim_ticket || !uuid_chemical) {
+      return res.status(400).json({
+        success: false,
+        message: "uuid_exim_ticket and uuid_chemical are required",
+      });
+    }
+
+    // Lấy exim ticket ID
+    const [ticketRows] = await sigpWarehouseConnection.execute(
+      `
+      SELECT id_exim_ticket FROM tb_exim_ticket WHERE uuid_exim_ticket = ?
+    `,
+      [uuid_exim_ticket]
+    );
+
+    if (ticketRows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Exim ticket not found",
+      });
+    }
+
+    // Lấy chemical ID
+    const [chemicalRows] = await sigpWarehouseConnection.execute(
+      `
+      SELECT id_chemical FROM tb_chemical WHERE uuid_chemical = ?
+    `,
+      [uuid_chemical]
+    );
+
+    if (chemicalRows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Chemical not found",
+      });
+    }
+
+    const id_exim_ticket = ticketRows[0].id_exim_ticket;
+    const id_chemical = chemicalRows[0].id_chemical;
+
+    const [result] = await sigpWarehouseConnection.execute(
+      `
+      UPDATE tb_exim_details 
+      SET id_exim_ticket = ?, uuid_exim_ticket = ?, id_chemical = ?, 
+          uuid_chemical = ?, requested_quantity = ?, actually_quantity = ?, 
+          left_quantity = ?, updated_by = ?
+      WHERE uuid_exim_details = ?
+    `,
+      [
+        id_exim_ticket,
+        uuid_exim_ticket,
+        id_chemical,
+        uuid_chemical,
+        requested_quantity,
+        actually_quantity,
+        left_quantity,
+        0,
+        uuid,
+      ]
+    );
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Exim details not found",
+      });
+    }
+
+    // Lấy record sau khi update
+    const [rows] = await sigpWarehouseConnection.execute(
+      `
+      SELECT ed.uuid_exim_details, ed.uuid_exim_ticket, ed.uuid_chemical,
+             ed.requested_quantity, ed.actually_quantity, ed.left_quantity,
+             et.barcode_exim, et.type as ticket_type, et.status as ticket_status,
+             c.name_chemical, c.barcode_chemical,
+             ed.created_at, ed.updated_at
+      FROM tb_exim_details ed
+      JOIN tb_exim_ticket et ON ed.id_exim_ticket = et.id_exim_ticket
+      JOIN tb_chemical c ON ed.id_chemical = c.id_chemical
+      WHERE ed.uuid_exim_details = ?
+    `,
+      [uuid]
+    );
+
+    res.json({
+      success: true,
+      message: "Exim details updated successfully",
+      data: rows[0],
+    });
+  } catch (error) {
+    console.error("Error updating exim details:", error);
+
+    if (error.code === "ER_DUP_ENTRY") {
+      return res.status(400).json({
+        success: false,
+        message: "Exim details for this ticket and chemical already exists",
+      });
+    }
+
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
+  }
+});
+
+// DELETE /exim-details/:uuid - Xóa chi tiết phiếu xuất nhập
+app.delete("/exim-details/:uuid", async (req, res) => {
+  try {
+    const { uuid } = req.params;
+
+    const [result] = await sigpWarehouseConnection.execute(
+      `
+      DELETE FROM tb_exim_details WHERE uuid_exim_details = ?
+    `,
+      [uuid]
+    );
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Exim details not found",
+      });
+    }
+
+    res.json({
+      success: true,
+      message: "Exim details deleted successfully",
+    });
+  } catch (error) {
+    console.error("Error deleting exim details:", error);
+
+    if (error.code === "ER_ROW_IS_REFERENCED_2") {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Cannot delete exim details. It is referenced by other records.",
+      });
+    }
+
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
+  }
+});
+
+// ================== MARK: CHEMICAL LOCATION ROUTES ==================
+
+// GET /chemical-locations - Lấy tất cả lô hóa chất
+app.get("/chemical-locations", async (req, res) => {
+  try {
+    const [rows] = await sigpWarehouseConnection.execute(`
+      SELECT cl.uuid_chemical_location, cl.uuid_location, cl.uuid_exim_details,
+             cl.quantity_chemical, cl.weight_chemical, cl.unit,
+             cl.production_date, cl.expiration_date,
+             l.shelf, l.tier, l.divider, l.barcode_location,
+             w.name_warehouse, d.name_department,
+             c.name_chemical, c.barcode_chemical,
+             et.barcode_exim, et.type as ticket_type,
+             cl.created_at, cl.updated_at
+      FROM tb_chemical_location cl
+      JOIN tb_location l ON cl.id_location = l.id_location
+      JOIN tb_warehouse w ON l.id_warehouse = w.id_warehouse
+      JOIN tb_department d ON w.id_department = d.id_department
+      JOIN tb_exim_details ed ON cl.id_exim_details = ed.id_exim_details
+      JOIN tb_chemical c ON ed.id_chemical = c.id_chemical
+      JOIN tb_exim_ticket et ON ed.id_exim_ticket = et.id_exim_ticket
+      ORDER BY cl.created_at DESC
+    `);
+    res.json({
+      success: true,
+      data: rows,
+    });
+  } catch (error) {
+    console.error("Error fetching chemical locations:", error);
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
+  }
+});
+
+// GET /chemical-locations/:uuid - Lấy 1 lô hóa chất theo uuid
+app.get("/chemical-locations/:uuid", async (req, res) => {
+  try {
+    const { uuid } = req.params;
+    const [rows] = await sigpWarehouseConnection.execute(
+      `
+      SELECT cl.uuid_chemical_location, cl.uuid_location, cl.uuid_exim_details,
+             cl.quantity_chemical, cl.weight_chemical, cl.unit,
+             cl.production_date, cl.expiration_date,
+             l.shelf, l.tier, l.divider, l.barcode_location,
+             w.name_warehouse, d.name_department,
+             c.name_chemical, c.barcode_chemical,
+             et.barcode_exim, et.type as ticket_type,
+             cl.created_at, cl.updated_at
+      FROM tb_chemical_location cl
+      JOIN tb_location l ON cl.id_location = l.id_location
+      JOIN tb_warehouse w ON l.id_warehouse = w.id_warehouse
+      JOIN tb_department d ON w.id_department = d.id_department
+      JOIN tb_exim_details ed ON cl.id_exim_details = ed.id_exim_details
+      JOIN tb_chemical c ON ed.id_chemical = c.id_chemical
+      JOIN tb_exim_ticket et ON ed.id_exim_ticket = et.id_exim_ticket
+      WHERE cl.uuid_chemical_location = ?
+    `,
+      [uuid]
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Chemical location not found",
+      });
+    }
+
+    res.json({
+      success: true,
+      data: rows[0],
+    });
+  } catch (error) {
+    console.error("Error fetching chemical location:", error);
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
+  }
+});
+
+// POST /chemical-locations - Thêm lô hóa chất
+app.post("/chemical-locations", async (req, res) => {
+  try {
+    const {
+      uuid_location,
+      uuid_exim_details,
+      quantity_chemical,
+      weight_chemical,
+      unit,
+      production_date,
+      expiration_date,
+    } = req.body;
+
+    if (!uuid_location || !uuid_exim_details) {
+      return res.status(400).json({
+        success: false,
+        message: "uuid_location and uuid_exim_details are required",
+      });
+    }
+
+    // Lấy location ID
+    const [locationRows] = await sigpWarehouseConnection.execute(
+      `
+      SELECT id_location FROM tb_location WHERE uuid_location = ?
+    `,
+      [uuid_location]
+    );
+
+    if (locationRows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Location not found",
+      });
+    }
+
+    // Lấy exim details ID
+    const [eximDetailsRows] = await sigpWarehouseConnection.execute(
+      `
+      SELECT id_exim_details FROM tb_exim_details WHERE uuid_exim_details = ?
+    `,
+      [uuid_exim_details]
+    );
+
+    if (eximDetailsRows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Exim details not found",
+      });
+    }
+
+    const id_location = locationRows[0].id_location;
+    const id_exim_details = eximDetailsRows[0].id_exim_details;
+
+    const [result] = await sigpWarehouseConnection.execute(
+      `
+      INSERT INTO tb_chemical_location (
+        id_location, uuid_location, id_exim_details, uuid_exim_details,
+        quantity_chemical, weight_chemical, unit, production_date, 
+        expiration_date, created_by
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `,
+      [
+        id_location,
+        uuid_location,
+        id_exim_details,
+        uuid_exim_details,
+        quantity_chemical,
+        weight_chemical,
+        unit || "kg",
+        production_date,
+        expiration_date,
+        0,
+      ]
+    );
+
+    // Lấy record vừa tạo
+    const [rows] = await sigpWarehouseConnection.execute(
+      `
+      SELECT cl.uuid_chemical_location, cl.uuid_location, cl.uuid_exim_details,
+             cl.quantity_chemical, cl.weight_chemical, cl.unit,
+             cl.production_date, cl.expiration_date,
+             l.shelf, l.tier, l.divider, l.barcode_location,
+             w.name_warehouse, d.name_department,
+             c.name_chemical, c.barcode_chemical,
+             et.barcode_exim, et.type as ticket_type, cl.created_at
+      FROM tb_chemical_location cl
+      JOIN tb_location l ON cl.id_location = l.id_location
+      JOIN tb_warehouse w ON l.id_warehouse = w.id_warehouse
+      JOIN tb_department d ON w.id_department = d.id_department
+      JOIN tb_exim_details ed ON cl.id_exim_details = ed.id_exim_details
+      JOIN tb_chemical c ON ed.id_chemical = c.id_chemical
+      JOIN tb_exim_ticket et ON ed.id_exim_ticket = et.id_exim_ticket
+      WHERE cl.id_chemical_location = ?
+    `,
+      [result.insertId]
+    );
+
+    res.status(201).json({
+      success: true,
+      message: "Chemical location created successfully",
+      data: rows[0],
+    });
+  } catch (error) {
+    console.error("Error creating chemical location:", error);
+
+    if (error.code === "ER_DUP_ENTRY") {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Chemical location for this location and exim details already exists",
+      });
+    }
+
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
+  }
+});
+
+// PUT /chemical-locations/:uuid - Cập nhật lô hóa chất
+app.put("/chemical-locations/:uuid", async (req, res) => {
+  try {
+    const { uuid } = req.params;
+    const {
+      uuid_location,
+      uuid_exim_details,
+      quantity_chemical,
+      weight_chemical,
+      unit,
+      production_date,
+      expiration_date,
+    } = req.body;
+
+    if (!uuid_location || !uuid_exim_details) {
+      return res.status(400).json({
+        success: false,
+        message: "uuid_location and uuid_exim_details are required",
+      });
+    }
+
+    // Lấy location ID
+    const [locationRows] = await sigpWarehouseConnection.execute(
+      `
+      SELECT id_location FROM tb_location WHERE uuid_location = ?
+    `,
+      [uuid_location]
+    );
+
+    if (locationRows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Location not found",
+      });
+    }
+
+    // Lấy exim details ID
+    const [eximDetailsRows] = await sigpWarehouseConnection.execute(
+      `
+      SELECT id_exim_details FROM tb_exim_details WHERE uuid_exim_details = ?
+    `,
+      [uuid_exim_details]
+    );
+
+    if (eximDetailsRows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Exim details not found",
+      });
+    }
+
+    const id_location = locationRows[0].id_location;
+    const id_exim_details = eximDetailsRows[0].id_exim_details;
+
+    const [result] = await sigpWarehouseConnection.execute(
+      `
+      UPDATE tb_chemical_location 
+      SET id_location = ?, uuid_location = ?, id_exim_details = ?, 
+          uuid_exim_details = ?, quantity_chemical = ?, weight_chemical = ?, 
+          unit = ?, production_date = ?, expiration_date = ?, updated_by = ?
+      WHERE uuid_chemical_location = ?
+    `,
+      [
+        id_location,
+        uuid_location,
+        id_exim_details,
+        uuid_exim_details,
+        quantity_chemical,
+        weight_chemical,
+        unit || "kg",
+        production_date,
+        expiration_date,
+        0,
+        uuid,
+      ]
+    );
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Chemical location not found",
+      });
+    }
+
+    // Lấy record sau khi update
+    const [rows] = await sigpWarehouseConnection.execute(
+      `
+      SELECT cl.uuid_chemical_location, cl.uuid_location, cl.uuid_exim_details,
+             cl.quantity_chemical, cl.weight_chemical, cl.unit,
+             cl.production_date, cl.expiration_date,
+             l.shelf, l.tier, l.divider, l.barcode_location,
+             w.name_warehouse, d.name_department,
+             c.name_chemical, c.barcode_chemical,
+             et.barcode_exim, et.type as ticket_type,
+             cl.created_at, cl.updated_at
+      FROM tb_chemical_location cl
+      JOIN tb_location l ON cl.id_location = l.id_location
+      JOIN tb_warehouse w ON l.id_warehouse = w.id_warehouse
+      JOIN tb_department d ON w.id_department = d.id_department
+      JOIN tb_exim_details ed ON cl.id_exim_details = ed.id_exim_details
+      JOIN tb_chemical c ON ed.id_chemical = c.id_chemical
+      JOIN tb_exim_ticket et ON ed.id_exim_ticket = et.id_exim_ticket
+      WHERE cl.uuid_chemical_location = ?
+    `,
+      [uuid]
+    );
+
+    res.json({
+      success: true,
+      message: "Chemical location updated successfully",
+      data: rows[0],
+    });
+  } catch (error) {
+    console.error("Error updating chemical location:", error);
+
+    if (error.code === "ER_DUP_ENTRY") {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Chemical location for this location and exim details already exists",
+      });
+    }
+
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
+  }
+});
+
+// DELETE /chemical-locations/:uuid - Xóa lô hóa chất
+app.delete("/chemical-locations/:uuid", async (req, res) => {
+  try {
+    const { uuid } = req.params;
+
+    const [result] = await sigpWarehouseConnection.execute(
+      `
+      DELETE FROM tb_chemical_location WHERE uuid_chemical_location = ?
+    `,
+      [uuid]
+    );
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Chemical location not found",
+      });
+    }
+
+    res.json({
+      success: true,
+      message: "Chemical location deleted successfully",
+    });
+  } catch (error) {
+    console.error("Error deleting chemical location:", error);
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
+  }
+});
+
+// ================== MARK: AUTHENTICATION ROUTES ==================
+
+// POST /auth/login - Login with employee ID and password
+app.post("/auth/login", async (req, res) => {
+  try {
+    const { employee_id, password } = req.body;
+
+    if (!employee_id || !password) {
+      return res.status(400).json({
+        success: false,
+        message: "Employee ID and password are required",
+      });
+    }
+
+    // Query user from sync_nhan_vien table
+    const [users] = await dataHiTimesheetConnection.execute(
+      `
+      SELECT id, ma_nv, mat_khau
+      FROM sync_nhan_vien
+      WHERE ma_nv = ?
+    `,
+      [employee_id]
+    );
+
+    if (users.length === 0) {
+      return res.status(401).json({
+        success: false,
+        message: "Invalid credentials",
+      });
+    }
+
+    const user = users[0];
+
+    // Compare password with bcrypt
+    const isPasswordValid = await bcrypt.compare(password, user.mat_khau);
+
+    if (!isPasswordValid) {
+      return res.status(401).json({
+        success: false,
+        message: "Invalid credentials",
+      });
+    }
+
+    // Generate JWT token
+    const token = jwt.sign(
+      {
+        id: user.id,
+        employee_id: user.ma_nv,
+      },
+      process.env.JWT_SECRET || "your-default-secret-key",
+      { expiresIn: "8h" }
+    );
+
+    res.json({
+      success: true,
+      message: "Login successful",
+      data: {
+        token,
+        user: {
+          id: user.id,
+          employee_id: user.ma_nv,
+        },
+      },
+    });
+  } catch (error) {
+    console.error("Error during login:", error);
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
+  }
+});
+
+// Middleware to verify JWT token
+const verifyToken = (req, res, next) => {
+  const authHeader = req.headers.authorization;
+
+  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    return res.status(401).json({
+      success: false,
+      message: "Unauthorized - No token provided",
+    });
+  }
+
+  const token = authHeader.split(" ")[1];
+
+  try {
+    const decoded = jwt.verify(
+      token,
+      process.env.JWT_SECRET || "your-default-secret-key"
+    );
+    req.user = decoded;
+    next();
+  } catch (error) {
+    return res.status(401).json({
+      success: false,
+      message: "Unauthorized - Invalid token",
+    });
+  }
+};
+
+// GET /auth/profile - Get current user profile
+app.get("/auth/profile", verifyToken, async (req, res) => {
+  try {
+    const [users] = await dataHiTimesheetConnection.execute(
+      `
+      SELECT id, ma_nv
+      FROM sync_nhan_vien
+      WHERE id = ?
+    `,
+      [req.user.id]
+    );
+
+    if (users.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
+
+    const user = users[0];
+
+    res.json({
+      success: true,
+      data: {
+        id: user.id,
+        employee_id: user.ma_nv,
+      },
+    });
+  } catch (error) {
+    console.error("Error fetching user profile:", error);
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
+  }
+});
+
+// ================== MARK: SERVER START ==================
+
+app.listen(process.env.PORT || 8081, () => {
+  console.log(`Server is running on port ${process.env.PORT || 8081}`);
 });

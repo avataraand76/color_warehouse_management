@@ -17,6 +17,20 @@ const httpConnect = axios.create({
   },
 });
 
+// Add authorization header to all requests if token exists
+httpConnect.interceptors.request.use(
+  (config) => {
+    const token = localStorage.getItem("token");
+    if (token) {
+      config.headers["Authorization"] = `Bearer ${token}`;
+    }
+    return config;
+  },
+  (error) => {
+    return Promise.reject(error);
+  }
+);
+
 // Add request interceptor for debugging
 if (import.meta.env.DEV) {
   httpConnect.interceptors.request.use(
@@ -49,119 +63,171 @@ if (import.meta.env.DEV) {
 
 // API functions for all endpoints
 export const api = {
-  // Departments
-  getDepartments: () => httpConnect.get("/api/departments"),
-  createDepartment: (data) => httpConnect.post("/api/departments", data),
-  updateDepartment: (uuid, data) =>
-    httpConnect.put(`/api/departments/${uuid}`, data),
-  deleteDepartment: (uuid) => httpConnect.delete(`/api/departments/${uuid}`),
+  // ================== AUTHENTICATION ==================
+  login: async (data) => {
+    const response = await httpConnect.post("/auth/login", data);
+    return response.data;
+  },
+  getUserProfile: async () => {
+    const token = localStorage.getItem("token");
+    const response = await httpConnect.get("/auth/profile", {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    return response.data;
+  },
+  // ================== DEPARTMENTS ==================
+  getDepartments: async () => {
+    const response = await httpConnect.get("/departments");
+    return response.data;
+  },
+  getDepartment: async (uuid) => {
+    const response = await httpConnect.get(`/departments/${uuid}`);
+    return response.data;
+  },
+  createDepartment: async (data) => {
+    const response = await httpConnect.post("/departments", data);
+    return response.data;
+  },
+  updateDepartment: async (uuid, data) => {
+    const response = await httpConnect.put(`/departments/${uuid}`, data);
+    return response.data;
+  },
+  deleteDepartment: async (uuid) => {
+    const response = await httpConnect.delete(`/departments/${uuid}`);
+    return response.data;
+  },
 
-  // Warehouses
-  getWarehouses: () => httpConnect.get("/api/warehouses"),
-  createWarehouse: (data) => httpConnect.post("/api/warehouses", data),
-  updateWarehouse: (uuid, data) =>
-    httpConnect.put(`/api/warehouses/${uuid}`, data),
-  deleteWarehouse: (uuid) => httpConnect.delete(`/api/warehouses/${uuid}`),
+  // ================== WAREHOUSES ==================
+  getWarehouses: async () => {
+    const response = await httpConnect.get("/warehouses");
+    return response.data;
+  },
+  getWarehouse: async (uuid) => {
+    const response = await httpConnect.get(`/warehouses/${uuid}`);
+    return response.data;
+  },
+  createWarehouse: async (data) => {
+    const response = await httpConnect.post("/warehouses", data);
+    return response.data;
+  },
+  updateWarehouse: async (uuid, data) => {
+    const response = await httpConnect.put(`/warehouses/${uuid}`, data);
+    return response.data;
+  },
+  deleteWarehouse: async (uuid) => {
+    const response = await httpConnect.delete(`/warehouses/${uuid}`);
+    return response.data;
+  },
 
-  // Locations
-  getLocations: () => httpConnect.get("/api/locations"),
-  createLocation: (data) => httpConnect.post("/api/locations", data),
-  updateLocation: (uuid, data) =>
-    httpConnect.put(`/api/locations/${uuid}`, data),
-  deleteLocation: (uuid) => httpConnect.delete(`/api/locations/${uuid}`),
+  // ================== LOCATIONS ==================
+  getLocations: async () => {
+    const response = await httpConnect.get("/locations");
+    return response.data;
+  },
+  getLocation: async (uuid) => {
+    const response = await httpConnect.get(`/locations/${uuid}`);
+    return response.data;
+  },
+  createLocation: async (data) => {
+    const response = await httpConnect.post("/locations", data);
+    return response.data;
+  },
+  updateLocation: async (uuid, data) => {
+    const response = await httpConnect.put(`/locations/${uuid}`, data);
+    return response.data;
+  },
+  deleteLocation: async (uuid) => {
+    const response = await httpConnect.delete(`/locations/${uuid}`);
+    return response.data;
+  },
 
-  // Lots
-  getLots: () => httpConnect.get("/api/lots"),
-  createLot: (data) => httpConnect.post("/api/lots", data),
-  updateLot: (uuid, data) => httpConnect.put(`/api/lots/${uuid}`, data),
-  deleteLot: (uuid) => httpConnect.delete(`/api/lots/${uuid}`),
+  // ================== CHEMICALS ==================
+  getChemicals: async () => {
+    const response = await httpConnect.get("/chemicals");
+    return response.data;
+  },
+  getChemical: async (uuid) => {
+    const response = await httpConnect.get(`/chemicals/${uuid}`);
+    return response.data;
+  },
+  createChemical: async (data) => {
+    const response = await httpConnect.post("/chemicals", data);
+    return response.data;
+  },
+  updateChemical: async (uuid, data) => {
+    const response = await httpConnect.put(`/chemicals/${uuid}`, data);
+    return response.data;
+  },
+  deleteChemical: async (uuid) => {
+    const response = await httpConnect.delete(`/chemicals/${uuid}`);
+    return response.data;
+  },
 
-  // Chemicals
-  getChemicals: () => httpConnect.get("/api/chemicals"),
-  createChemical: (data) => httpConnect.post("/api/chemicals", data),
-  updateChemical: (uuid, data) =>
-    httpConnect.put(`/api/chemicals/${uuid}`, data),
-  deleteChemical: (uuid) => httpConnect.delete(`/api/chemicals/${uuid}`),
+  // ================== EXIM TICKETS ==================
+  getEximTickets: async () => {
+    const response = await httpConnect.get("/exim-tickets");
+    return response.data;
+  },
+  getEximTicket: async (uuid) => {
+    const response = await httpConnect.get(`/exim-tickets/${uuid}`);
+    return response.data;
+  },
+  createEximTicket: async (data) => {
+    const response = await httpConnect.post("/exim-tickets", data);
+    return response.data;
+  },
+  updateEximTicket: async (uuid, data) => {
+    const response = await httpConnect.put(`/exim-tickets/${uuid}`, data);
+    return response.data;
+  },
+  deleteEximTicket: async (uuid) => {
+    const response = await httpConnect.delete(`/exim-tickets/${uuid}`);
+    return response.data;
+  },
 
-  // Details Information
-  getDetailsInformation: () => httpConnect.get("/api/details-information"),
-  createDetailsInformation: (data) =>
-    httpConnect.post("/api/details-information", data),
-  updateDetailsInformation: (uuid, data) =>
-    httpConnect.put(`/api/details-information/${uuid}`, data),
-  deleteDetailsInformation: (uuid) =>
-    httpConnect.delete(`/api/details-information/${uuid}`),
+  // ================== EXIM DETAILS ==================
+  getEximDetails: async () => {
+    const response = await httpConnect.get("/exim-details");
+    return response.data;
+  },
+  getEximDetail: async (uuid) => {
+    const response = await httpConnect.get(`/exim-details/${uuid}`);
+    return response.data;
+  },
+  createEximDetail: async (data) => {
+    const response = await httpConnect.post("/exim-details", data);
+    return response.data;
+  },
+  updateEximDetail: async (uuid, data) => {
+    const response = await httpConnect.put(`/exim-details/${uuid}`, data);
+    return response.data;
+  },
+  deleteEximDetail: async (uuid) => {
+    const response = await httpConnect.delete(`/exim-details/${uuid}`);
+    return response.data;
+  },
 
-  // Chemical Lot Locations
-  getChemicalLotLocations: () => httpConnect.get("/api/chemical-lot-locations"),
-  createChemicalLotLocation: (data) =>
-    httpConnect.post("/api/chemical-lot-locations", data),
-  updateChemicalLotLocation: (uuid, data) =>
-    httpConnect.put(`/api/chemical-lot-locations/${uuid}`, data),
-  deleteChemicalLotLocation: (uuid) =>
-    httpConnect.delete(`/api/chemical-lot-locations/${uuid}`),
-
-  // Movement Tickets
-  getMovementTickets: () => httpConnect.get("/api/movement-tickets"),
-  createMovementTicket: (data) =>
-    httpConnect.post("/api/movement-tickets", data),
-  updateMovementTicket: (uuid, data) =>
-    httpConnect.put(`/api/movement-tickets/${uuid}`, data),
-  deleteMovementTicket: (uuid) =>
-    httpConnect.delete(`/api/movement-tickets/${uuid}`),
-
-  // Request Tickets
-  getRequestTickets: () => httpConnect.get("/api/request-tickets"),
-  createRequestTicket: (data) => httpConnect.post("/api/request-tickets", data),
-  updateRequestTicket: (uuid, data) =>
-    httpConnect.put(`/api/request-tickets/${uuid}`, data),
-  deleteRequestTicket: (uuid) =>
-    httpConnect.delete(`/api/request-tickets/${uuid}`),
-
-  // Movement Details
-  getMovementDetails: () => httpConnect.get("/api/movement-details"),
-  createMovementDetail: (data) =>
-    httpConnect.post("/api/movement-details", data),
-  updateMovementDetail: (uuid, data) =>
-    httpConnect.put(`/api/movement-details/${uuid}`, data),
-  deleteMovementDetail: (uuid) =>
-    httpConnect.delete(`/api/movement-details/${uuid}`),
-
-  // Request Details
-  getRequestDetails: () => httpConnect.get("/api/request-details"),
-  createRequestDetail: (data) => httpConnect.post("/api/request-details", data),
-  updateRequestDetail: (uuid, data) =>
-    httpConnect.put(`/api/request-details/${uuid}`, data),
-  deleteRequestDetail: (uuid) =>
-    httpConnect.delete(`/api/request-details/${uuid}`),
-
-  // Leftover Tickets
-  getLeftoverTickets: () => httpConnect.get("/api/leftover-tickets"),
-  createLeftoverTicket: (data) =>
-    httpConnect.post("/api/leftover-tickets", data),
-  updateLeftoverTicket: (uuid, data) =>
-    httpConnect.put(`/api/leftover-tickets/${uuid}`, data),
-  deleteLeftoverTicket: (uuid) =>
-    httpConnect.delete(`/api/leftover-tickets/${uuid}`),
-
-  // Leftover Details
-  getLeftoverDetails: () => httpConnect.get("/api/leftover-details"),
-  createLeftoverDetail: (data) =>
-    httpConnect.post("/api/leftover-details", data),
-  updateLeftoverDetail: (uuid, data) =>
-    httpConnect.put(`/api/leftover-details/${uuid}`, data),
-  deleteLeftoverDetail: (uuid) =>
-    httpConnect.delete(`/api/leftover-details/${uuid}`),
-
-  // Chemical Details Information
-  getChemicalDetailsInformation: () =>
-    httpConnect.get("/api/chemical-details-information"),
-  createChemicalDetailsInformation: (data) =>
-    httpConnect.post("/api/chemical-details-information", data),
-  deleteChemicalDetailsInformation: (id_chemical, id_details_information) =>
-    httpConnect.delete(
-      `/api/chemical-details-information/${id_chemical}/${id_details_information}`
-    ),
+  // ================== CHEMICAL LOCATIONS ==================
+  getChemicalLocations: async () => {
+    const response = await httpConnect.get("/chemical-locations");
+    return response.data;
+  },
+  getChemicalLocation: async (uuid) => {
+    const response = await httpConnect.get(`/chemical-locations/${uuid}`);
+    return response.data;
+  },
+  createChemicalLocation: async (data) => {
+    const response = await httpConnect.post("/chemical-locations", data);
+    return response.data;
+  },
+  updateChemicalLocation: async (uuid, data) => {
+    const response = await httpConnect.put(`/chemical-locations/${uuid}`, data);
+    return response.data;
+  },
+  deleteChemicalLocation: async (uuid) => {
+    const response = await httpConnect.delete(`/chemical-locations/${uuid}`);
+    return response.data;
+  },
 };
 
 export default httpConnect;

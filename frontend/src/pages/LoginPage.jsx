@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Container,
   Typography,
@@ -14,6 +14,7 @@ import {
   Divider,
   Chip,
   Paper,
+  CircularProgress,
 } from "@mui/material";
 import {
   Visibility,
@@ -24,17 +25,29 @@ import {
   Palette as PaletteIcon,
   Security as SecurityIcon,
   CheckCircle as CheckCircleIcon,
+  Badge as BadgeIcon,
 } from "@mui/icons-material";
-import { Link } from "react-router-dom";
+import { Link, useNavigate, useLocation } from "react-router-dom";
+import { api } from "../api/api";
 
-const LoginPage = () => {
+const LoginPage = ({ setIsAuthenticated }) => {
+  const navigate = useNavigate();
+  const location = useLocation();
   const [formData, setFormData] = useState({
-    username: "",
+    employee_id: "",
     password: "",
   });
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [redirectMessage, setRedirectMessage] = useState("");
+
+  // Check if user was redirected from a protected route
+  useEffect(() => {
+    if (location.state?.from) {
+      setRedirectMessage("Vui lòng đăng nhập.");
+    }
+  }, [location.state]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -48,19 +61,34 @@ const LoginPage = () => {
     e.preventDefault();
     setLoading(true);
     setError("");
+    setRedirectMessage("");
 
     try {
-      // Simulate login process
-      await new Promise((resolve) => setTimeout(resolve, 1500));
+      const response = await api.login(formData);
 
-      if (formData.username === "admin" && formData.password === "admin") {
-        // Simulate successful login
-        window.location.href = "/dashboard";
+      if (response.success) {
+        // Store auth token and user data
+        localStorage.setItem("token", response.data.token);
+        localStorage.setItem("user", JSON.stringify(response.data.user));
+
+        // Update authentication state in parent component
+        setIsAuthenticated(true);
+
+        // Trigger storage event for other tabs/components
+        window.dispatchEvent(new Event("storage"));
+
+        // Redirect to dashboard or previous location
+        const redirectTo = location.state?.from?.pathname || "/dashboard";
+        navigate(redirectTo, { replace: true });
       } else {
-        setError("Tên đăng nhập hoặc mật khẩu không đúng");
+        setError(response.message || "Đăng nhập không thành công");
       }
     } catch (err) {
-      setError("Có lỗi xảy ra khi đăng nhập");
+      if (err.response && err.response.data) {
+        setError(err.response.data.message || "Có lỗi xảy ra khi đăng nhập");
+      } else {
+        setError("Không thể kết nối đến máy chủ");
+      }
     } finally {
       setLoading(false);
     }
@@ -73,8 +101,8 @@ const LoginPage = () => {
   const features = [
     "Bảo mật cao cấp với mã hóa end-to-end",
     "Quản lý màu sắc chuyên nghiệp",
+    "Đăng nhập nhanh chóng bằng mã nhân viên",
     "Giao diện hiện đại và thân thiện",
-    "Hỗ trợ 24/7 từ đội ngũ chuyên gia",
   ];
 
   return (
@@ -257,14 +285,29 @@ const LoginPage = () => {
                     </Alert>
                   )}
 
+                  {/* Redirect Message Alert */}
+                  {redirectMessage && !error && (
+                    <Alert
+                      severity="info"
+                      sx={{
+                        borderRadius: "12px",
+                        "& .MuiAlert-icon": {
+                          fontSize: "1.5rem",
+                        },
+                      }}
+                    >
+                      {redirectMessage}
+                    </Alert>
+                  )}
+
                   {/* Form */}
                   <Box component="form" onSubmit={handleSubmit}>
                     <Stack spacing={3}>
                       <TextField
                         fullWidth
-                        label="Tên đăng nhập"
-                        name="username"
-                        value={formData.username}
+                        label="Mã nhân viên"
+                        name="employee_id"
+                        value={formData.employee_id}
                         onChange={handleChange}
                         required
                         autoFocus
@@ -276,7 +319,7 @@ const LoginPage = () => {
                         InputProps={{
                           startAdornment: (
                             <InputAdornment position="start">
-                              <PersonIcon color="action" />
+                              <BadgeIcon color="action" />
                             </InputAdornment>
                           ),
                         }}
@@ -342,22 +385,27 @@ const LoginPage = () => {
                           },
                           transition: "all 0.3s ease",
                         }}
+                        endIcon={
+                          loading ? (
+                            <CircularProgress size={20} color="inherit" />
+                          ) : null
+                        }
                       >
                         {loading ? "Đang đăng nhập..." : "Đăng nhập"}
                       </Button>
                     </Stack>
                   </Box>
 
-                  <Divider>
+                  {/* <Divider>
                     <Chip
                       label="hoặc"
                       size="small"
                       sx={{ backgroundColor: "transparent" }}
                     />
-                  </Divider>
+                  </Divider> */}
 
                   {/* Demo Account */}
-                  <Paper
+                  {/* <Paper
                     elevation={0}
                     sx={{
                       p: 3,
@@ -385,9 +433,9 @@ const LoginPage = () => {
                           }}
                         >
                           <Typography variant="body2" color="text.secondary">
-                            Tên đăng nhập:
+                            Mã nhân viên:
                           </Typography>
-                          <Chip label="admin" size="small" variant="outlined" />
+                          <Chip label="00003" size="small" variant="outlined" />
                         </Box>
                         <Box
                           sx={{
@@ -399,14 +447,18 @@ const LoginPage = () => {
                           <Typography variant="body2" color="text.secondary">
                             Mật khẩu:
                           </Typography>
-                          <Chip label="admin" size="small" variant="outlined" />
+                          <Chip
+                            label="password"
+                            size="small"
+                            variant="outlined"
+                          />
                         </Box>
                       </Stack>
                     </Stack>
-                  </Paper>
+                  </Paper> */}
 
                   {/* Back to Home */}
-                  <Box sx={{ textAlign: "center" }}>
+                  {/* <Box sx={{ textAlign: "center" }}>
                     <Button
                       component={Link}
                       to="/"
@@ -421,7 +473,7 @@ const LoginPage = () => {
                     >
                       ← Quay lại trang chủ
                     </Button>
-                  </Box>
+                  </Box> */}
                 </Stack>
               </CardContent>
             </Card>

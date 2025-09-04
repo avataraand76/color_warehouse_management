@@ -1,0 +1,1144 @@
+.qr-scanner-container {
+  max-width: 600px;
+  margin: 0 auto;
+  padding: 20px;
+  font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+  background: #f5f5f5;
+  border-radius: 12px;
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+}
+
+.qr-scanner-container h2 {
+  text-align: center;
+  color: #333;
+  margin-bottom: 20px;
+  font-size: 24px;
+  font-weight: 600;
+}
+
+.error-message {
+  background: #ffebee;
+  color: #c62828;
+  padding: 12px;
+  border-radius: 8px;
+  margin-bottom: 20px;
+  border-left: 4px solid #c62828;
+  font-size: 14px;
+}
+
+.camera-section {
+  position: relative;
+  background: #000;
+  border-radius: 12px;
+  overflow: hidden;
+  margin-bottom: 20px;
+  min-height: 300px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.camera-preview {
+  width: 100%;
+  height: auto;
+  max-height: 400px;
+  min-height: 300px;
+  object-fit: cover;
+  border-radius: 12px;
+  background: #000;
+  display: block;
+}
+
+.camera-placeholder {
+  color: #666;
+  text-align: center;
+  padding: 40px;
+  background: #e0e0e0;
+  border-radius: 12px;
+  border: 2px dashed #999;
+  width: 100%;
+}
+
+.camera-placeholder p {
+  margin: 0;
+  font-size: 16px;
+}
+
+.controls {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+}
+
+.controls button {
+  padding: 12px 24px;
+  border: none;
+  border-radius: 8px;
+  font-size: 16px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  min-width: 120px;
+}
+
+.start-btn {
+  background: #4caf50;
+  color: white;
+}
+
+.start-btn:hover:not(:disabled) {
+  background: #45a049;
+  transform: translateY(-1px);
+}
+
+.start-btn:disabled {
+  background: #cccccc;
+  cursor: not-allowed;
+}
+
+.stop-btn {
+  background: #f44336;
+  color: white;
+}
+
+.stop-btn:hover {
+  background: #da190b;
+  transform: translateY(-1px);
+}
+
+.switch-camera-btn {
+  background: #2196f3;
+  color: white;
+}
+
+.switch-camera-btn:hover {
+  background: #1976d2;
+  transform: translateY(-1px);
+}
+
+.result-section {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  padding: 0;
+  border-radius: 16px;
+  margin-bottom: 20px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
+  overflow: hidden;
+  animation: slideInUp 0.5s ease-out;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.result-section h3 {
+  margin: 0;
+  color: white;
+  font-size: 20px;
+  font-weight: 600;
+  padding: 20px 20px 15px;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.result-section h3::before {
+  content: "✅";
+  font-size: 24px;
+  animation: pulse 2s infinite;
+}
+
+.result-container {
+  background: white;
+  margin: 0 20px 20px;
+  border-radius: 12px;
+  padding: 20px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+}
+
+.result-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 15px;
+  padding-bottom: 10px;
+  border-bottom: 2px solid #f0f0f0;
+}
+
+.result-label {
+  font-weight: 600;
+  color: #333;
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.result-label::before {
+  content: "📱";
+  font-size: 18px;
+}
+
+.result-meta {
+  font-size: 12px;
+  color: #666;
+  background: #f8f9fa;
+  padding: 4px 8px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.result-meta::before {
+  content: "🕒";
+  font-size: 10px;
+}
+
+.result-text {
+  width: 100%;
+  padding: 16px;
+  border: 2px solid #e9ecef;
+  border-radius: 12px;
+  font-family: "SF Mono", "Monaco", "Consolas", "Courier New", monospace;
+  font-size: 15px;
+  line-height: 1.6;
+  background: linear-gradient(145deg, #f8f9fa, #ffffff);
+  resize: vertical;
+  min-height: 100px;
+  transition: all 0.3s ease;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.05);
+  color: #2d3748;
+  word-break: break-all;
+}
+
+.result-text:focus {
+  outline: none;
+  border-color: #667eea;
+  box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1),
+    inset 0 2px 4px rgba(0, 0, 0, 0.05);
+}
+
+.result-actions {
+  display: flex;
+  gap: 12px;
+  justify-content: flex-end;
+  margin-top: 16px;
+  flex-wrap: wrap;
+}
+
+.copy-btn,
+.clear-btn {
+  padding: 12px 20px;
+  border: none;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 100px;
+  justify-content: center;
+  position: relative;
+  overflow: hidden;
+}
+
+.copy-btn::before {
+  content: "📋";
+  font-size: 16px;
+}
+
+.clear-btn::before {
+  content: "🗑️";
+  font-size: 16px;
+}
+
+.copy-btn {
+  background: linear-gradient(135deg, #48bb78, #38a169);
+  color: white;
+  box-shadow: 0 4px 12px rgba(72, 187, 120, 0.3);
+}
+
+.copy-btn:hover {
+  background: linear-gradient(135deg, #38a169, #2f855a);
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(72, 187, 120, 0.4);
+}
+
+.copy-btn:active {
+  transform: translateY(0);
+}
+
+.clear-btn {
+  background: linear-gradient(135deg, #ed8936, #dd6b20);
+  color: white;
+  box-shadow: 0 4px 12px rgba(237, 137, 54, 0.3);
+}
+
+.clear-btn:hover {
+  background: linear-gradient(135deg, #dd6b20, #c05621);
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(237, 137, 54, 0.4);
+}
+
+.clear-btn:active {
+  transform: translateY(0);
+}
+
+/* Animation cho kết quả mới */
+@keyframes slideInUp {
+  from {
+    opacity: 0;
+    transform: translateY(30px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.1);
+  }
+}
+
+/* Success animation khi copy */
+.copy-btn.copied {
+  background: linear-gradient(135deg, #4299e1, #3182ce) !important;
+  transform: scale(0.95);
+}
+
+.copy-btn.copied::before {
+  content: "✅";
+}
+
+/* Hiệu ứng shimmer cho text area */
+.result-text.new-content {
+  animation: shimmer 1s ease-out;
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: -200px 0;
+  }
+  100% {
+    background-position: calc(200px + 100%) 0;
+  }
+}
+
+.info {
+  background: white;
+  padding: 16px;
+  border-radius: 8px;
+  border-left: 4px solid #2196f3;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.info p {
+  margin: 0 0 8px 0;
+  color: #555;
+}
+
+.info p:last-child {
+  margin-bottom: 0;
+  font-weight: 500;
+  color: #333;
+}
+
+/* Responsive design */
+@media (max-width: 768px) {
+  .qr-scanner-container {
+    margin: 10px;
+    padding: 15px;
+  }
+
+  .controls {
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .controls button {
+    width: 100%;
+    max-width: 250px;
+  }
+
+  .camera-section {
+    min-height: 250px;
+  }
+
+  /* Result section responsive */
+  .result-section {
+    border-radius: 12px;
+  }
+
+  .result-section h3 {
+    padding: 15px 15px 10px;
+    font-size: 18px;
+  }
+
+  .result-container {
+    margin: 0 15px 15px;
+    padding: 15px;
+  }
+
+  .result-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .result-text {
+    padding: 12px;
+    font-size: 14px;
+    min-height: 80px;
+  }
+
+  .result-actions {
+    justify-content: center;
+    margin-top: 12px;
+  }
+
+  .copy-btn,
+  .clear-btn {
+    flex: 1;
+    max-width: 120px;
+    padding: 10px 16px;
+    font-size: 13px;
+  }
+
+  .copy-btn::before,
+  .clear-btn::before {
+    font-size: 14px;
+  }
+}
+
+/* Animation for scan highlight - DISABLED to prevent flickering */
+@keyframes scan-animation {
+  0% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+.qr-scanner-container .camera-preview {
+  /* animation: scan-animation 2s infinite; */
+  opacity: 1;
+}
+
+/* Step Indicator Styles */
+.step-indicator {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 20px;
+  padding: 15px;
+  background: white;
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+.step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 20px;
+  border-radius: 8px;
+  transition: all 0.3s ease;
+}
+
+.step.active {
+  background: linear-gradient(135deg, #667eea, #764ba2);
+  color: white;
+  transform: scale(1.05);
+}
+
+.step.completed {
+  background: linear-gradient(135deg, #48bb78, #38a169);
+  color: white;
+}
+
+.step-number {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: bold;
+  font-size: 14px;
+}
+
+.step.active .step-number,
+.step.completed .step-number {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.step-title {
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.step-divider {
+  width: 40px;
+  height: 2px;
+  background: #ddd;
+  margin: 0 10px;
+}
+
+/* Temp Result Styles */
+.temp-result {
+  background: #fff3cd;
+  border: 1px solid #ffeaa7;
+  border-radius: 12px;
+  padding: 20px;
+  margin-bottom: 20px;
+  animation: slideInUp 0.5s ease-out;
+}
+
+.temp-result-header {
+  margin-bottom: 15px;
+}
+
+.temp-result-header h4 {
+  margin: 0 0 10px 0;
+  color: #856404;
+  font-size: 16px;
+}
+
+.temp-code {
+  background: #ffffff;
+  padding: 12px;
+  border-radius: 8px;
+  font-family: "SF Mono", "Monaco", "Consolas", "Courier New", monospace;
+  font-size: 16px;
+  font-weight: bold;
+  color: #2d3748;
+  border: 2px solid #ffeaa7;
+  word-break: break-all;
+}
+
+.temp-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.confirm-btn,
+.add-product-btn {
+  background: linear-gradient(135deg, #48bb78, #38a169);
+  color: white;
+  border: none;
+  padding: 10px 20px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.confirm-btn::before {
+  content: "✅";
+}
+
+.add-product-btn::before {
+  content: "📦";
+}
+
+.confirm-btn:hover,
+.add-product-btn:hover {
+  background: linear-gradient(135deg, #38a169, #2f855a);
+  transform: translateY(-1px);
+}
+
+.cancel-btn {
+  background: linear-gradient(135deg, #e53e3e, #c53030);
+  color: white;
+  border: none;
+  padding: 10px 20px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.cancel-btn:hover {
+  background: linear-gradient(135deg, #c53030, #9c2a2a);
+  transform: translateY(-1px);
+}
+
+.reset-btn {
+  background: linear-gradient(135deg, #ed8936, #dd6b20);
+  color: white;
+  border: none;
+  padding: 12px 24px;
+  border-radius: 8px;
+  font-size: 16px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  min-width: 120px;
+}
+
+.reset-btn:hover {
+  background: linear-gradient(135deg, #dd6b20, #c05621);
+  transform: translateY(-1px);
+}
+
+/* Location Section Styles */
+.location-section {
+  background: linear-gradient(135deg, #4299e1, #3182ce);
+  border-radius: 16px;
+  margin-bottom: 20px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
+  overflow: hidden;
+  animation: slideInUp 0.5s ease-out;
+}
+
+.location-section h3 {
+  color: white;
+  margin: 0;
+  padding: 20px 20px 15px;
+  font-size: 20px;
+  font-weight: 600;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+}
+
+.location-container {
+  background: white;
+  margin: 0 20px 20px;
+  border-radius: 12px;
+  padding: 20px;
+}
+
+.location-details {
+  display: grid;
+  gap: 12px;
+}
+
+.location-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px;
+  background: #f8f9fa;
+  border-radius: 8px;
+  border-left: 4px solid #4299e1;
+}
+
+.location-item .label {
+  font-weight: 600;
+  color: #4a5568;
+  font-size: 14px;
+}
+
+.location-item .value {
+  font-family: "SF Mono", "Monaco", "Consolas", "Courier New", monospace;
+  color: #2d3748;
+  font-weight: 500;
+  text-align: right;
+}
+
+/* Product Section Styles */
+.product-section {
+  background: white;
+  border-radius: 16px;
+  margin-bottom: 20px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  overflow: hidden;
+}
+
+.product-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 20px;
+  background: linear-gradient(135deg, #38a169, #2f855a);
+  color: white;
+}
+
+.product-header h3 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.copy-list-btn {
+  background: rgba(255, 255, 255, 0.2);
+  color: white;
+  border: none;
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.copy-list-btn::before {
+  content: "📋";
+}
+
+.copy-list-btn:hover {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.copy-list-btn.copied {
+  background: rgba(66, 153, 225, 0.8);
+}
+
+.copy-list-btn.copied::before {
+  content: "✅";
+}
+
+.empty-products {
+  padding: 40px 20px;
+  text-align: center;
+  color: #666;
+  font-style: italic;
+}
+
+.product-list {
+  padding: 20px;
+}
+
+.product-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px;
+  background: #f8f9fa;
+  border-radius: 12px;
+  margin-bottom: 12px;
+  border-left: 4px solid #38a169;
+  transition: all 0.3s ease;
+  animation: slideInUp 0.3s ease-out;
+}
+
+.product-item:hover {
+  background: #e2e8f0;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+}
+
+.product-info {
+  flex: 1;
+}
+
+.product-code {
+  font-family: "SF Mono", "Monaco", "Consolas", "Courier New", monospace;
+  font-weight: bold;
+  color: #2d3748;
+  font-size: 16px;
+  margin-bottom: 4px;
+}
+
+.product-name {
+  color: #4a5568;
+  font-size: 14px;
+  margin-bottom: 4px;
+}
+
+.product-time {
+  color: #718096;
+  font-size: 12px;
+}
+
+.remove-product-btn {
+  background: #e53e3e;
+  color: white;
+  border: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: bold;
+  transition: all 0.3s ease;
+}
+
+.remove-product-btn:hover {
+  background: #c53030;
+  transform: scale(1.1);
+}
+
+/* Mobile Responsive */
+@media (max-width: 768px) {
+  .step-indicator {
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .step {
+    width: 100%;
+  }
+
+  .step-title {
+    font-size: 12px;
+  }
+
+  .step-divider {
+    height: 2px;
+    width: 100%;
+  }
+
+  .temp-actions {
+    flex-direction: column;
+  }
+
+  .confirm-btn,
+  .cancel-btn,
+  .add-product-btn {
+    width: 100%;
+    margin: 5px 0;
+  }
+
+  .location-section h3,
+  .product-header h3 {
+    font-size: 16px;
+  }
+
+  .location-container,
+  .product-list {
+    padding: 15px;
+  }
+
+  .location-item {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+  }
+
+  .location-item .value {
+    font-size: 14px;
+  }
+
+  .product-header {
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .product-item {
+    padding: 12px;
+  }
+
+  .remove-product-btn {
+    width: 30px;
+    height: 30px;
+  }
+}
+
+/* Format Settings Styles */
+.format-settings-btn {
+  background: #ff9800;
+  color: white;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.format-settings-btn:hover {
+  background: #f57c00;
+  transform: translateY(-1px);
+}
+
+.format-settings {
+  background: white;
+  border-radius: 12px;
+  padding: 20px;
+  margin-bottom: 20px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  border: 2px solid #ff9800;
+}
+
+.format-settings h4 {
+  margin: 0 0 15px 0;
+  color: #333;
+  font-size: 18px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.format-settings h4::before {
+  content: "🔧";
+  font-size: 20px;
+}
+
+.format-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  margin-bottom: 15px;
+}
+
+.format-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: #f8f9fa;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  border: 2px solid transparent;
+  user-select: none;
+}
+
+.format-checkbox:hover {
+  background: #e9ecef;
+  transform: translateY(-1px);
+}
+
+.format-checkbox input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  cursor: pointer;
+  accent-color: #ff9800;
+}
+
+.format-checkbox input[type="checkbox"]:checked + .format-name {
+  color: #ff9800;
+  font-weight: 600;
+}
+
+.format-checkbox:has(input:checked) {
+  background: #fff3e0;
+  border-color: #ff9800;
+}
+
+.format-name {
+  font-size: 14px;
+  color: #333;
+  transition: all 0.3s ease;
+}
+
+.format-info {
+  padding: 12px;
+  background: #e3f2fd;
+  border-radius: 8px;
+  border-left: 4px solid #2196f3;
+}
+
+.format-info p {
+  margin: 0;
+  color: #1565c0;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+/* Mobile responsive for format settings */
+@media (max-width: 768px) {
+  .format-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .format-checkbox {
+    padding: 8px 10px;
+    font-size: 13px;
+  }
+
+  .format-settings {
+    padding: 15px;
+    margin: 15px 0;
+  }
+
+  .format-settings h4 {
+    font-size: 16px;
+  }
+
+  .controls {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .controls button {
+    width: 100%;
+    margin: 5px 0;
+  }
+}
+
+/* Scanner Container and Overlay Styles */
+.scanner-container {
+  position: relative;
+  width: 100%;
+  height: 300px;
+  overflow: hidden;
+  border-radius: 12px;
+}
+
+.scan-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.scan-region {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 250px;
+  height: 150px;
+  border: 2px solid transparent;
+}
+
+/* Scan Region Corners */
+.scan-corner {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  border: 3px solid #00ff00;
+  transition: border-color 0.3s ease;
+}
+
+/* Success state for scan region */
+.scan-region.scan-success .scan-corner {
+  border-color: #ff6b35;
+  box-shadow: 0 0 10px #ff6b35;
+}
+
+.scan-region.scan-success .scan-line {
+  background: linear-gradient(90deg, transparent, #ff6b35, transparent);
+  box-shadow: 0 0 10px #ff6b35;
+}
+
+.scan-corner-tl {
+  top: -2px;
+  left: -2px;
+  border-right: none;
+  border-bottom: none;
+  border-top-left-radius: 4px;
+}
+
+.scan-corner-tr {
+  top: -2px;
+  right: -2px;
+  border-left: none;
+  border-bottom: none;
+  border-top-right-radius: 4px;
+}
+
+.scan-corner-bl {
+  bottom: -2px;
+  left: -2px;
+  border-right: none;
+  border-top: none;
+  border-bottom-left-radius: 4px;
+}
+
+.scan-corner-br {
+  bottom: -2px;
+  right: -2px;
+  border-left: none;
+  border-top: none;
+  border-bottom-right-radius: 4px;
+}
+
+/* Animated Scan Line */
+.scan-line {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #00ff00, transparent);
+  animation: scanLine 2s ease-in-out infinite;
+  box-shadow: 0 0 10px #00ff00;
+  transition: background 0.3s ease, box-shadow 0.3s ease;
+}
+
+@keyframes scanLine {
+  0% {
+    top: 0;
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.8;
+  }
+  100% {
+    top: calc(100% - 2px);
+    opacity: 1;
+  }
+}
+
+/* Scan Instruction */
+.scan-instruction {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(0, 0, 0, 0.7);
+  color: white;
+  padding: 8px 16px;
+  border-radius: 20px;
+  font-size: 14px;
+  text-align: center;
+  backdrop-filter: blur(4px);
+}
+
+.scan-instruction p {
+  margin: 0;
+  font-weight: 500;
+  transition: color 0.3s ease;
+}
+
+.scan-region.scan-success + .scan-instruction {
+  background: rgba(255, 107, 53, 0.9);
+}
+
+.scan-region.scan-success + .scan-instruction p {
+  color: white;
+}
+
+/* Responsive adjustments for scan region */
+@media (max-width: 768px) {
+  .scan-region {
+    width: 200px;
+    height: 120px;
+  }
+
+  .scan-corner {
+    width: 16px;
+    height: 16px;
+    border-width: 2px;
+  }
+
+  .scan-instruction {
+    bottom: 15px;
+    font-size: 12px;
+    padding: 6px 12px;
+  }
+}

@@ -9,28 +9,53 @@ import {
   MenuItem,
   Box,
   Container,
-  Chip,
+  Avatar,
+  Divider,
 } from "@mui/material";
 import {
   Menu as MenuIcon,
   Dashboard as DashboardIcon,
   RequestPage as RequestIcon,
   Login as LoginIcon,
+  Logout as LogoutIcon,
   Home as HomeIcon,
   Palette as PaletteIcon,
+  Warehouse as WarehouseIcon,
+  AccountCircle as AccountCircleIcon,
 } from "@mui/icons-material";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 
-const NavigationBar = () => {
+const NavigationBar = ({ isAuthenticated, setIsAuthenticated }) => {
   const location = useLocation();
+  const navigate = useNavigate();
   const [anchorEl, setAnchorEl] = useState(null);
+  const [userMenuAnchorEl, setUserMenuAnchorEl] = useState(null);
 
-  const navigationItems = [
-    { name: "Trang chủ", icon: <HomeIcon />, path: "/" },
-    { name: "Dashboard", icon: <DashboardIcon />, path: "/dashboard" },
-    { name: "Yêu cầu", icon: <RequestIcon />, path: "/request" },
-    { name: "Đăng nhập", icon: <LoginIcon />, path: "/login" },
-  ];
+  // Get user info from localStorage if available
+  const userInfo = isAuthenticated
+    ? JSON.parse(localStorage.getItem("user") || "{}")
+    : {};
+
+  const getNavigationItems = () => {
+    const baseItems = [
+      { name: "Trang chủ", icon: <HomeIcon />, path: "/" },
+      { name: "AdminDashboard", icon: <DashboardIcon />, path: "/dashboard" },
+      { name: "Kho chính", icon: <WarehouseIcon />, path: "/warehouse" },
+      { name: "Phòng màu", icon: <PaletteIcon />, path: "/color" },
+      { name: "Yêu cầu", icon: <RequestIcon />, path: "/request" },
+    ];
+
+    if (!isAuthenticated) {
+      return [
+        ...baseItems,
+        { name: "Đăng nhập", icon: <LoginIcon />, path: "/login" },
+      ];
+    }
+
+    return baseItems;
+  };
+
+  const navigationItems = getNavigationItems();
 
   const handleMenu = (event) => {
     setAnchorEl(event.currentTarget);
@@ -38,6 +63,27 @@ const NavigationBar = () => {
 
   const handleClose = () => {
     setAnchorEl(null);
+  };
+
+  const handleUserMenuOpen = (event) => {
+    setUserMenuAnchorEl(event.currentTarget);
+  };
+
+  const handleUserMenuClose = () => {
+    setUserMenuAnchorEl(null);
+  };
+
+  const handleLogout = () => {
+    // Clear auth data
+    localStorage.removeItem("token");
+    localStorage.removeItem("user");
+    setIsAuthenticated(false);
+
+    // Close menu
+    handleUserMenuClose();
+
+    // Navigate to login page
+    navigate("/login");
   };
 
   // Ẩn navigation khi ở trang login
@@ -83,6 +129,7 @@ const NavigationBar = () => {
                   color: "white",
                   fontWeight: 700,
                   fontSize: "1.3rem",
+                  textTransform: "uppercase",
                   background: "linear-gradient(45deg, #FFE066, #FF6B6B)",
                   backgroundClip: "text",
                   WebkitBackgroundClip: "text",
@@ -93,7 +140,7 @@ const NavigationBar = () => {
                   },
                 }}
               >
-                ColorWare
+                sigp
               </Typography>
               <Typography
                 variant="caption"
@@ -104,7 +151,7 @@ const NavigationBar = () => {
                   lineHeight: 1,
                 }}
               >
-                Quản lý kho màu
+                Quản lý phẩm màu hóa chất
               </Typography>
             </Box>
           </Box>
@@ -156,26 +203,76 @@ const NavigationBar = () => {
               );
             })}
 
-            {/* Status Chip */}
-            <Chip
-              label="Online"
-              size="small"
-              sx={{
-                ml: 2,
-                background: "linear-gradient(45deg, #4CAF50, #45a049)",
-                color: "white",
-                fontWeight: 600,
-                "&::before": {
-                  content: '""',
-                  width: 8,
-                  height: 8,
-                  borderRadius: "50%",
-                  backgroundColor: "#4CAF50",
-                  marginRight: 1,
-                  animation: "pulse 2s infinite",
-                },
-              }}
-            />
+            {/* User menu (only shows when authenticated) */}
+            {isAuthenticated && (
+              <Box>
+                <IconButton
+                  onClick={handleUserMenuOpen}
+                  sx={{
+                    ml: 2,
+                    background: "rgba(255, 255, 255, 0.15)",
+                    "&:hover": {
+                      background: "rgba(255, 255, 255, 0.25)",
+                    },
+                  }}
+                >
+                  <Avatar
+                    sx={{
+                      bgcolor: "primary.dark",
+                      width: 36,
+                      height: 36,
+                      border: "2px solid white",
+                    }}
+                  >
+                    <AccountCircleIcon />
+                  </Avatar>
+                </IconButton>
+                <Menu
+                  anchorEl={userMenuAnchorEl}
+                  open={Boolean(userMenuAnchorEl)}
+                  onClose={handleUserMenuClose}
+                  sx={{
+                    mt: 1.5,
+                    "& .MuiPaper-root": {
+                      borderRadius: "12px",
+                      minWidth: 180,
+                      boxShadow: "0 8px 16px rgba(0, 0, 0, 0.15)",
+                      border: "1px solid rgba(255, 255, 255, 0.1)",
+                    },
+                  }}
+                  transformOrigin={{ horizontal: "right", vertical: "top" }}
+                  anchorOrigin={{ horizontal: "right", vertical: "bottom" }}
+                >
+                  <Box sx={{ px: 2, py: 1.5 }}>
+                    <Typography variant="subtitle1" fontWeight={600}>
+                      Mã NV: {userInfo.employee_id || "-"}
+                    </Typography>
+                  </Box>
+                  <Divider />
+                  <MenuItem
+                    onClick={handleLogout}
+                    sx={{
+                      py: 1.5,
+                      m: 1,
+                      borderRadius: "8px",
+                      "&:hover": { bgcolor: "error.lighter" },
+                    }}
+                  >
+                    <LogoutIcon
+                      fontSize="small"
+                      sx={{ mr: 2, color: "error.main" }}
+                    />
+                    <Typography
+                      variant="body2"
+                      color="error.main"
+                      fontWeight={600}
+                    >
+                      Đăng xuất
+                    </Typography>
+                  </MenuItem>
+                </Menu>
+              </Box>
+            )}
           </Box>
 
           {/* Mobile Navigation */}
@@ -242,6 +339,31 @@ const NavigationBar = () => {
                   </MenuItem>
                 );
               })}
+
+              {/* Mobile Logout Button (only when authenticated) */}
+              {isAuthenticated && (
+                <Box>
+                  <Divider
+                    sx={{ my: 1, borderColor: "rgba(255, 255, 255, 0.1)" }}
+                  />
+                  <MenuItem
+                    onClick={handleLogout}
+                    sx={{
+                      margin: "4px 8px",
+                      borderRadius: "12px",
+                      color: "#ff5252",
+                      "&:hover": {
+                        background: "rgba(255, 99, 99, 0.15)",
+                      },
+                    }}
+                  >
+                    <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
+                      <LogoutIcon />
+                      Đăng xuất
+                    </Box>
+                  </MenuItem>
+                </Box>
+              )}
             </Menu>
           </Box>
         </Toolbar>
